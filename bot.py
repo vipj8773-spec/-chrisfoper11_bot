@@ -300,3 +300,6 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     p2_id, p2_name = players[1]
 
     bal1 = get_balance(p1_id, p1_name)
+    bal2 = get_balance(p2_id, p2_name)
+
+    if bal1 < amount:
