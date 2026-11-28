@@ -77,7 +77,7 @@ def get_balance(user_id, name="Player", username=None):
 
 def update_balance(user_id, amount, name="Player"):
     current = get_balance(user_id, name)
-    new_bal = current + amount
+    new_bal = max(0, current + amount)
     cursor.execute(
         "UPDATE users SET balance=?, name=? WHERE user_id=?",
         (new_bal, name, user_id),
@@ -100,13 +100,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     save_user(user)
     bal = get_balance(user.id, user.first_name, user.username)
-    text = (
-        f"🎲 **स्वागत है, {user.first_name}!**\n\n"
-        f"💰 आपका बैलेंस: **{bal}**\n"
-        f"• `/table 100` - नई टेबल लगाएं\n"
-        f"• `/bal` - बैलेंस देखें"
+    await update.message.reply_text(
+        f"👤 **{user.first_name}**\n💰 आपका बैलेंस: **{bal}**",
+        parse_mode="Markdown",
     )
-    await update.message.reply_text(text, parse_mode="Markdown")
 
 async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_user(update.effective_user)
@@ -135,12 +132,11 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     bal = get_balance(user.id, user.first_name, user.username)
     await update.message.reply_text(
-        f"👤 **{user.first_name}** का कुल बैलेंस: **{bal}**",
+        f"👤 **{user.first_name}**\n💰 आपका बैलेंस: **{bal}**",
         parse_mode="Markdown",
     )
 
 def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # तरीका 1: मैसेज पर रिप्लाई करके (/add 100 या /minus 100)
     if update.message.reply_to_message:
         if not context.args:
             return None, None, None
@@ -152,7 +148,6 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         except ValueError:
             return None, None, None
 
-    # तरीका 2: बिना रिप्लाई के सीधे @username लिखकर (/add @banti 100 या /minus @diya 100)
     if len(context.args) >= 2:
         user_arg = context.args[0]
         try:
@@ -160,7 +155,6 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         except ValueError:
             return None, None, None
 
-        # अगर बिना यूज़रनेम वाले अकाउंट को मेंशन किया गया हो
         if update.message.entities:
             for ent in update.message.entities:
                 if ent.type == "text_mention" and ent.user:
@@ -176,6 +170,8 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
     return None, None, None
 
 async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.type == "private":
+        return
     save_user(update.effective_user)
     member = await context.bot.get_chat_member(
         update.effective_chat.id, update.effective_user.id
@@ -207,6 +203,8 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.type == "private":
+        return
     save_user(update.effective_user)
     member = await context.bot.get_chat_member(
         update.effective_chat.id, update.effective_user.id
@@ -238,6 +236,8 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.type == "private":
+        return
     global table_counter
     user = update.effective_user
     save_user(user)
@@ -295,3 +295,9 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
+    user = query.from_user
+    save_user(user)
+    data = query.data
+
+    if data.startswith("join_"):
+        t_id = int(data.split("_")[1])
