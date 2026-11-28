@@ -30,7 +30,6 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# Database Setup
 conn = sqlite3.connect("ludo_bot.db", check_same_thread=False)
 cursor = conn.cursor()
 cursor.execute(
@@ -74,7 +73,7 @@ def get_balance(user_id, name="Player", username=None):
         )
         conn.commit()
         return 0
-    return row[0]
+    return row
 
 def update_balance(user_id, amount, name="Player"):
     current = get_balance(user_id, name)
@@ -91,14 +90,12 @@ def find_user_by_username(username_str):
     cursor.execute("SELECT user_id, name FROM users WHERE username=?", (clean,))
     return cursor.fetchone()
 
-# ग्रुप में मैसेज करने वाले हर यूज़र का रिकॉर्ड सेव करने के लिए
 async def track_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user:
         save_user(update.effective_user)
     if update.message and update.message.reply_to_message:
         save_user(update.message.reply_to_message.from_user)
 
-# /start में यूज़र को सिर्फ उसका बैलेंस दिखेगा
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     save_user(user)
@@ -108,7 +105,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-# /bal से बैलेंस चेक करें
 async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_user(update.effective_user)
     if update.message.reply_to_message:
@@ -121,12 +117,12 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if context.args and context.args[0].startswith("@"):
-        found = find_user_by_username(context.args[0])
+    if context.args and context.args.startswith("@"):
+        found = find_user_by_username(context.args)
         if found:
-            bal = get_balance(found[0], found[1])
+            bal = get_balance(found, found)
             await update.message.reply_text(
-                f"👤 **{found[1]}** ({context.args[0]}) का कुल बैलेंस: **{bal}**",
+                f"👤 **{found}** ({context.args}) का कुल बैलेंस: **{bal}**",
                 parse_mode="Markdown",
             )
         else:
@@ -141,23 +137,21 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # तरीका 1: किसी मैसेज पर रिप्लाई करके /add 100
     if update.message.reply_to_message:
         if not context.args:
             return None, None, None
         try:
-            amount = int(context.args[0])
+            amount = int(context.args)
             target = update.message.reply_to_message.from_user
             save_user(target)
             return target.id, target.first_name, amount
         except ValueError:
             return None, None, None
 
-    # तरीका 2: सीधा /add @tiger 100 या /minus @golu 100
     if len(context.args) >= 2:
-        user_arg = context.args[0]
+        user_arg = context.args
         try:
-            amount = int(context.args[1])
+            amount = int(context.args)
         except ValueError:
             return None, None, None
 
@@ -170,12 +164,11 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         if user_arg.startswith("@"):
             found = find_user_by_username(user_arg)
             if found:
-                return found[0], found[1], amount
+                return found, found, amount
             return "NOT_FOUND", user_arg, amount
 
     return None, None, None
 
-# एडमिन कमांड: /add @tiger 100
 async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
@@ -209,7 +202,6 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-# एडमिन कमांड: /minus @golu 100 (या /cut @golu 100)
 async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
@@ -243,7 +235,6 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-# नई टेबल लगाएं: /table 100
 async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
@@ -259,7 +250,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        amount = int(context.args[0])
+        amount = int(context.args)
         if amount <= 0:
             raise ValueError
     except ValueError:
@@ -293,3 +284,22 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🆕 **नई Ludo Table #{t_id}**\n\n"
         f"👤 खिलाड़ी 1: **{user.first_name}**\n"
         f"💰 टेबल रकम: **{amount}**\n\n"
+        f"खेलने के लिए नीचे **Join Table** दबाएं 👇"
+    )
+    await context.bot.send_message(
+        chat_id=update.effective_chat.id,
+        text=text,
+        reply_markup=InlineKeyboardMarkup(keyboard),
+        parse_mode="Markdown",
+    )
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    user = query.from_user
+    save_user(user)
+    data = query.data
+    parts = data.split("_")
+    action = parts
+    t_id = int(parts)
+
+    if t_id not in tables:
