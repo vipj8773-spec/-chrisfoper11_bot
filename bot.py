@@ -61,7 +61,7 @@ def save_user(user):
     )
     old_row = cursor.fetchone()
     if old_row:
-      old_id, old_bal = old_row
+      old_id, old_bal = old_row[0], old_row[1]
       cursor.execute("DELETE FROM users WHERE user_id=?", (old_id,))
       cursor.execute(
           "INSERT OR REPLACE INTO users VALUES (?, ?, ?, ?)",
@@ -91,7 +91,7 @@ def get_or_create_by_username(uname):
   row = cursor.fetchone()
   if row:
     disp = f"@{clean_u}"
-    return row, disp, row
+    return row[0], disp, row[2]
   temp_id = f"user_{clean_u}"
   disp = f"@{clean_u}"
   cursor.execute(
@@ -104,7 +104,7 @@ def get_or_create_by_username(uname):
 def get_balance(user_id):
   cursor.execute("SELECT balance FROM users WHERE user_id=?", (str(user_id),))
   row = cursor.fetchone()
-  return row if row else 0
+  return row[0] if row else 0
 
 
 def update_balance(user_id, amount):
@@ -136,7 +136,6 @@ async def notify_dm(context: ContextTypes.DEFAULT_TYPE, user_id, text):
       pass
 
 
-# एक ही पिन मैसेज में सभी का बैलेंस + चालू टेबल नंबर अपडेट करने का फंक्शन
 async def update_pinned_board(context: ContextTypes.DEFAULT_TYPE, chat_id):
   cursor.execute(
       "SELECT username, name, balance FROM users WHERE balance > 0 ORDER BY"
@@ -169,11 +168,11 @@ async def update_pinned_board(context: ContextTypes.DEFAULT_TYPE, chat_id):
   )
   res = cursor.fetchone()
 
-  if res and res:
+  if res and res[0]:
     try:
       await context.bot.edit_message_text(
           chat_id=chat_id,
-          message_id=res,
+          message_id=res[0],
           text=text,
           parse_mode="Markdown",
       )
@@ -221,8 +220,8 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👤 **{t.first_name}** का बैलेंस: **{get_balance(t.id)}**",
         parse_mode="Markdown",
     )
-  elif context.args and context.args.startswith("@"):
-    tid, tdisp, tbal = get_or_create_by_username(context.args)
+  elif context.args and context.args[0].startswith("@"):
+    tid, tdisp, tbal = get_or_create_by_username(context.args[0])
     msg = await update.message.reply_text(
         f"👤 **{tdisp}** का बैलेंस: **{tbal}**", parse_mode="Markdown"
     )
@@ -253,13 +252,13 @@ async def modify_bal(
   if (
       update.message.reply_to_message
       and context.args
-      and context.args.isdigit()
+      and context.args[0].isdigit()
   ):
     t = update.message.reply_to_message.from_user
     save_user(t)
     tid = str(t.id)
     tdisp = f"@{t.username}" if t.username else t.first_name
-    amt = int(context.args)
+    amt = int(context.args[0])
   elif len(context.args) >= 2:
     amt = next((int(a) for a in context.args if a.isdigit()), None)
     u_arg = next((a for a in context.args if not a.isdigit()), None)
@@ -320,7 +319,6 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
   if amount <= 0:
     return
 
-  # यूज़र का टेबल लगाने वाला मैसेज डिलीट करें
   asyncio.create_task(auto_del(update.message, 2))
 
   players = []
@@ -336,7 +334,7 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
       disp = (
           f"@{ent.user.username}" if ent.user.username else ent.user.first_name
       )
-      if not any(p == str(ent.user.id) for p in players):
+      if not any(p[0] == str(ent.user.id) for p in players):
         players.append((str(ent.user.id), disp))
 
   for line in lines[:-1]:
@@ -350,3 +348,5 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
               "❌ एडमिन के बीच या एडमिन के साथ मैच नहीं लग सकता!"
           )
           asyncio.create_task(auto_del(m, 4))
+          return
+        if not any(p[0] == tid for p in players):
