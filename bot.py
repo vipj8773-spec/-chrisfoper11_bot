@@ -139,7 +139,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_tg_user(u)
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
-    # बॉट का मैसेज डिलीट नहीं होगा
     await update.message.reply_text(f"💰 आपका बैलेंस: **{get_bal(u.id)}**", parse_mode="Markdown")
 
 async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -148,7 +147,6 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
-    # बॉट का बैलेंस मैसेज डिलीट नहीं होगा
     if args and args[0].startswith("@"):
         _, disp, b = get_user(args[0])
         await update.message.reply_text(f"👤 {disp} का बैलेंस: **{b}**", parse_mode="Markdown")
@@ -161,7 +159,6 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
     if update.effective_chat.type == "private":
         return
-    # एडमिन द्वारा लिखा गया /add या /minus कमांड डिलीट होगा
     asyncio.create_task(del_msg(update.message, 2))
     if not await is_admin(update, context, update.effective_user.id):
         return
@@ -182,7 +179,6 @@ async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
 
     nb = set_bal(uid, amt_arg * sign)
     word = "जोड़े गए" if sign > 0 else "काटे गए"
-    # बॉट का मैसेज डिलीट नहीं होगा
     await update.message.reply_text(f"✅ {disp} : {amt_arg} {word} (नया: **{nb}**)", parse_mode="Markdown")
     await dm(context, uid, f"💰 आपके खाते में **{amt_arg}** {word}।\nनया बैलेंस: **{nb}**")
     await update_pin(context, update.effective_chat.id)
@@ -198,14 +194,11 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_chat.type == "private":
         return
     save_tg_user(update.effective_user)
-    # यूजर का /new वाला मैसेज डिलीट होगा
     asyncio.create_task(del_msg(update.message, 2))
 
     raw_text = update.message.text
-    # /new हटाकर बाकी पूरा टेक्स्ट निकालना
     body = re.sub(r"^/new(?:@\w+)?\b", "", raw_text, flags=re.IGNORECASE).strip()
 
-    # सारे @username निकालना
     mentions = re.findall(r"@[A-Za-z0-9_]+", body)
     plist = []
     seen = set()
@@ -220,20 +213,17 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             plist.append((uid, disp))
 
     if len(plist) < 2:
-        err = await update.message.reply_text("❌ कृपया सही फॉर्मेट में 2 प्लेयर और रकम लिखें! (जैसे: /new @user1 @user2 100 full)")
+        err = await update.message.reply_text("❌ कृपया 2 प्लेयर और रकम लिखें! (जैसे: /new @user1 @user2 100 full)")
         asyncio.create_task(del_msg(err, 4))
         return
 
-    # Player1, Player2 लेबल और @username हटाकर बाकी बचा हुआ सारा टेक्स्ट (रकम + शर्तें) निकालना
     clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
     clean_body = re.sub(r"(?i)\bplayer\s*\d*\s*:?", "", clean_body)
     clean_body = re.sub(r"(?i)\bamount\s*:?", "", clean_body)
-    
-    # सारी खाली स्पेस को व्यवस्थित करना
+
     lines = [" ".join(line.split()) for line in clean_body.splitlines() if line.strip()]
     note_text = "\n".join(lines).strip()
 
-    # 100full या 100 full में से रकम (100) निकालना
     m_amt = re.search(r"(\d+)", note_text)
     if not m_amt:
         err = await update.message.reply_text("❌ कृपया सही रकम लिखें!")
@@ -259,7 +249,6 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tid = t_count
     t_count += 1
 
-    # 10% कमीशन: 100 की टेबल -> 100 खुद के + 90 जीत = 190 कुल प्राइज
     win_profit = int(amt * 0.90)
     total_prize = amt + win_profit
 
@@ -277,3 +266,19 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🔥 **मैच शुरू हो गया है! (Table #{tid})**\n\n"
         f"1️⃣ {p1n} vs 2️⃣ {p2n}\n"
         f"📝 **डिटेल्स:** {note_text}\n"
+        f"💰 कुल प्राइज: **{total_prize}** ({amt} + {win_profit} Win)\n\n"
+        f"गेम पूरा होने के बाद एडमिन विजेता चुनें 👇"
+    )
+
+    await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+    await update_pin(context, update.effective_chat.id)
+
+async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if not await is_admin(update, context, q.from_user.id):
+        await q.answer("❌ सिर्फ एडमिन के लिए!", show_alert=True)
+        return
+
+    parts = q.data.split("|")
+    act = parts[0]
+    tid = int(parts[1])
