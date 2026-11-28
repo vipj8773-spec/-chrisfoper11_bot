@@ -1,4 +1,4 @@
-ᎷᎡ᭄➳߷☠︎︎☠︎︎ 𒆜Chͥriͣsͫtopher𒆜:
+
 import logging
 import os
 import sqlite3
