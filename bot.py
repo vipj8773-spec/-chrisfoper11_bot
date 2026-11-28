@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import sqlite3
@@ -138,7 +139,6 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # 1. किसी के मैसेज पर रिप्लाई करके /add 100 या /minus 100 लिखने पर
     if update.message.reply_to_message:
         if not context.args:
             return None, None, None
@@ -150,7 +150,6 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         except ValueError:
             return None, None, None
 
-    # 2. /add @user 100 या /add 100 @user लिखने पर
     if len(context.args) >= 2:
         amount = None
         user_arg = None
@@ -237,7 +236,6 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-# बिना /table के सीधे मैसेज से टेबल बनाने वाला फंक्शन
 async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global table_counter
     if not update.message:
@@ -254,11 +252,9 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     lines = [line.strip() for line in text.splitlines() if line.strip()]
 
-    # चेक करें कि कम से कम 3 लाइन हैं या दो यूज़र और एक रकम लिखी है
     if len(lines) < 3:
         return
 
-    # आखिरी लाइन से रकम और शर्त (जैसे "100 full") निकालें
     game_info = lines[-1]
     parts = game_info.split()
     if not parts or not parts[0].isdigit():
@@ -268,11 +264,9 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if amount <= 0:
         return
 
-    # केवल एडमिन ही टेबल लगा सकेगा
     if not await is_admin(update, context, update.effective_user.id):
         return
 
-    # दोनों खिलाड़ियों को ढूंढें
     players = []
     if update.message.entities:
         for ent in update.message.entities:
@@ -293,4 +287,16 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if len(players) < 2:
         err_msg = await update.message.reply_text(
+            "❌ दोनों खिलाड़ियों का रिकॉर्ड नहीं मिला। पहले दोनों खिलाड़ियों से ग्रुप में कोई मैसेज करवाएं।"
+        )
+        await asyncio.sleep(5)
+        try:
+            await err_msg.delete()
+        except Exception:
+            pass
+        return
 
+    p1_id, p1_name = players[0]
+    p2_id, p2_name = players[1]
+
+    bal1 = get_balance(p1_id, p1_name)
