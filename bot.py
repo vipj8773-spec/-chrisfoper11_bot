@@ -73,7 +73,7 @@ def get_balance(user_id, name="Player", username=None):
         )
         conn.commit()
         return 0
-    return row
+    return row[0]
 
 def update_balance(user_id, amount, name="Player"):
     current = get_balance(user_id, name)
@@ -117,12 +117,12 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if context.args and context.args.startswith("@"):
-        found = find_user_by_username(context.args)
+    if context.args and context.args[0].startswith("@"):
+        found = find_user_by_username(context.args[0])
         if found:
-            bal = get_balance(found, found)
+            bal = get_balance(found[0], found[1])
             await update.message.reply_text(
-                f"👤 **{found}** ({context.args}) का कुल बैलेंस: **{bal}**",
+                f"👤 **{found[1]}** ({context.args[0]}) का कुल बैलेंस: **{bal}**",
                 parse_mode="Markdown",
             )
         else:
@@ -141,7 +141,7 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         if not context.args:
             return None, None, None
         try:
-            amount = int(context.args)
+            amount = int(context.args[0])
             target = update.message.reply_to_message.from_user
             save_user(target)
             return target.id, target.first_name, amount
@@ -149,9 +149,9 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
             return None, None, None
 
     if len(context.args) >= 2:
-        user_arg = context.args
+        user_arg = context.args[0]
         try:
-            amount = int(context.args)
+            amount = int(context.args[1])
         except ValueError:
             return None, None, None
 
@@ -164,7 +164,7 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         if user_arg.startswith("@"):
             found = find_user_by_username(user_arg)
             if found:
-                return found, found, amount
+                return found[0], found[1], amount
             return "NOT_FOUND", user_arg, amount
 
     return None, None, None
@@ -250,7 +250,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        amount = int(context.args)
+        amount = int(context.args[0])
         if amount <= 0:
             raise ValueError
     except ValueError:
@@ -299,7 +299,4 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_user(user)
     data = query.data
     parts = data.split("_")
-    action = parts
-    t_id = int(parts)
-
-    if t_id not in tables:
+    action = parts[0]
