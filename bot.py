@@ -6,7 +6,7 @@ import sqlite3
 from threading import Thread
 from flask import Flask
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ.get("BOT_TOKEN") or "YAHAN_APNA_TOKEN_DALEIN"
@@ -14,7 +14,7 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return "OK"
+    return "Bot 24/7 Chal Raha Hai!"
 
 def run_web():
     port = int(os.environ.get("PORT", 8080))
@@ -29,7 +29,7 @@ conn.commit()
 tables = {}
 t_count = 1
 
-async def del_msg(msg, sec=3):
+async def del_msg(msg, sec=2):
     await asyncio.sleep(sec)
     try:
         await msg.delete()
@@ -41,12 +41,17 @@ def get_user(uname):
     cur.execute("SELECT uid, bal FROM users WHERE uname=?", (u,))
     r = cur.fetchone()
     if r:
-        uid_val, bal_val = r
-        return uid_val, f"@{u}", bal_val
+        return r[0], f"@{u}", r[1]
     uid = f"u_{u}"
     cur.execute("INSERT INTO users VALUES (?, ?, 0)", (uid, u))
     conn.commit()
     return uid, f"@{u}", 0
+
+def get_user_by_tg(user):
+    uid = str(user.id)
+    save_tg_user(user)
+    disp = f"@{user.username}" if user.username else f"[{user.first_name}](tg://user?id={uid})"
+    return uid, disp, get_bal(uid)
 
 def save_tg_user(user):
     if not user or user.is_bot:
@@ -72,10 +77,7 @@ def save_tg_user(user):
 def get_bal(uid):
     cur.execute("SELECT bal FROM users WHERE uid=?", (str(uid),))
     r = cur.fetchone()
-    if r:
-        (b_val,) = r
-        return b_val
-    return 0
+    return r[0] if r else 0
 
 def set_bal(uid, amt):
     nb = max(0, get_bal(uid) + amt)
@@ -84,6 +86,8 @@ def set_bal(uid, amt):
     return nb
 
 async def is_admin(update, context, uid):
+    if not str(uid).isdigit():
+        return False
     try:
         m = await context.bot.get_chat_member(update.effective_chat.id, int(uid))
         return m.status in ("administrator", "creator")
@@ -104,22 +108,21 @@ async def update_pin(context, cid):
     if tables:
         txt += "🎮 **चालू टेबल:**\n"
         for k, v in tables.items():
-            txt += f"• **Table #{k}**: {v['p1n']} vs {v['p2n']} ({v['amt']})\n"
+            txt += f"• **Table #{k}** : {v['p1n']} vs {v['p2n']} ({v['amt']})\n"
         txt += "━━━━━━━━━━━━━━\n"
     txt += "💰 **बैलेंस लिस्ट:**\n"
     if not rows:
-        txt += "_कोई बैलेंस नहीं_\n"
+        txt += "_अभी कोई बैलेंस नहीं है_\n"
     else:
         for u, uid, b in rows:
-            name = f"@{u}" if u else uid
+            name = f"@{u}" if u else f"[Player](tg://user?id={uid})"
             txt += f"• {name} : **{b}**\n"
 
     cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
     p = cur.fetchone()
     if p:
-        (mid_val,) = p
         try:
-            await context.bot.edit_message_text(txt, chat_id=cid, message_id=mid_val, parse_mode="Markdown")
+            await context.bot.edit_message_text(txt, chat_id=cid, message_id=p[0], parse_mode="Markdown")
             return
         except Exception:
             pass
@@ -134,41 +137,54 @@ async def update_pin(context, cid):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
-    m = await update.message.reply_text(f"💰 आपका बैलेंस: **{get_bal(u.id)}**", parse_mode="Markdown")
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
-        asyncio.create_task(del_msg(m, 5))
+    # बॉट का मैसेज डिलीट नहीं होगा
+    await update.message.reply_text(f"💰 आपका बैलेंस: **{get_bal(u.id)}**", parse_mode="Markdown")
 
 async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
-    first_arg = next(iter(context.args or []), "")
-    if first_arg.startswith("@"):
-        _, disp, b = get_user(first_arg)
-        m = await update.message.reply_text(f"👤 **{disp}** का बैलेंस: **{b}**", parse_mode="Markdown")
-    else:
-        m = await update.message.reply_text(f"💰 आपका बैलेंस: **{get_bal(u.id)}**", parse_mode="Markdown")
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
-        asyncio.create_task(del_msg(m, 5))
+    args = context.args or []
+    # बॉट का बैलेंस मैसेज डिलीट नहीं होगा
+    if args and args[0].startswith("@"):
+        _, disp, b = get_user(args[0])
+        await update.message.reply_text(f"👤 {disp} का बैलेंस: **{b}**", parse_mode="Markdown")
+    elif update.message.reply_to_message:
+        _, disp, b = get_user_by_tg(update.message.reply_to_message.from_user)
+        await update.message.reply_text(f"👤 {disp} का बैलेंस: **{b}**", parse_mode="Markdown")
+    else:
+        await update.message.reply_text(f"💰 आपका बैलेंस: **{get_bal(u.id)}**", parse_mode="Markdown")
 
 async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
     if update.effective_chat.type == "private":
         return
+    # एडमिन द्वारा लिखा गया /add या /minus कमांड डिलीट होगा
     asyncio.create_task(del_msg(update.message, 2))
     if not await is_admin(update, context, update.effective_user.id):
         return
+
     args = context.args or []
     u_arg = next((a for a in args if a.startswith("@")), None)
     amt_arg = next((int(a) for a in args if a.isdigit()), None)
-    if not u_arg or not amt_arg:
+
+    if not amt_arg:
         return
-    uid, disp, _ = get_user(u_arg)
+
+    if u_arg:
+        uid, disp, _ = get_user(u_arg)
+    elif update.message.reply_to_message:
+        uid, disp, _ = get_user_by_tg(update.message.reply_to_message.from_user)
+    else:
+        return
+
     nb = set_bal(uid, amt_arg * sign)
     word = "जोड़े गए" if sign > 0 else "काटे गए"
-    m = await update.message.reply_text(f"✅ **{disp}**: {amt_arg} {word} (नया: **{nb}**)", parse_mode="Markdown")
-    asyncio.create_task(del_msg(m, 4))
-    await dm(context, uid, f"💰 आपके खाते में **{amt_arg}** {word}। नया बैलेंस: **{nb}**")
+    # बॉट का मैसेज डिलीट नहीं होगा
+    await update.message.reply_text(f"✅ {disp} : {amt_arg} {word} (नया: **{nb}**)", parse_mode="Markdown")
+    await dm(context, uid, f"💰 आपके खाते में **{amt_arg}** {word}।\nनया बैलेंस: **{nb}**")
     await update_pin(context, update.effective_chat.id)
 
 async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -177,47 +193,64 @@ async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def minus_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await add_minus(update, context, -1)
 
-async def msg_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global t_count
-    if not update.message or update.effective_chat.type == "private" or not update.message.text:
+    if not update.message or update.effective_chat.type == "private":
         return
     save_tg_user(update.effective_user)
-    lines = [x.strip() for x in update.message.text.splitlines() if x.strip()]
-    if len(lines) < 3:
-        return
-    last_line = lines.pop()
-    m_num = re.match(r"^(\d+)", last_line)
-    if not m_num:
-        return
-    amt = int(m_num.group(1))
-    if amt <= 0:
-        return
-
+    # यूजर का /new वाला मैसेज डिलीट होगा
     asyncio.create_task(del_msg(update.message, 2))
+
+    raw_text = update.message.text
+    # /new हटाकर बाकी पूरा टेक्स्ट निकालना
+    body = re.sub(r"^/new(?:@\w+)?\b", "", raw_text, flags=re.IGNORECASE).strip()
+
+    # सारे @username निकालना
+    mentions = re.findall(r"@[A-Za-z0-9_]+", body)
     plist = []
-    seen_ids = set()
-    for ln in lines:
-        for w in ln.split():
-            if w.startswith("@"):
-                uid, disp, _ = get_user(w)
-                if await is_admin(update, context, uid):
-                    err = await update.message.reply_text("❌ एडमिन के साथ मैच नहीं लगेगा!")
-                    asyncio.create_task(del_msg(err, 3))
-                    return
-                if uid not in seen_ids:
-                    seen_ids.add(uid)
-                    plist.append((uid, disp))
-                break
+    seen = set()
+    for m_user in mentions:
+        uid, disp, _ = get_user(m_user)
+        if await is_admin(update, context, uid):
+            err = await update.message.reply_text("❌ एडमिन का मैच नहीं लगेगा!")
+            asyncio.create_task(del_msg(err, 3))
+            return
+        if uid not in seen:
+            seen.add(uid)
+            plist.append((uid, disp))
 
     if len(plist) < 2:
+        err = await update.message.reply_text("❌ कृपया सही फॉर्मेट में 2 प्लेयर और रकम लिखें! (जैसे: /new @user1 @user2 100 full)")
+        asyncio.create_task(del_msg(err, 4))
         return
 
-    it = iter(plist)
-    p1, p1n = next(it)
-    p2, p2n = next(it)
+    # Player1, Player2 लेबल और @username हटाकर बाकी बचा हुआ सारा टेक्स्ट (रकम + शर्तें) निकालना
+    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
+    clean_body = re.sub(r"(?i)\bplayer\s*\d*\s*:?", "", clean_body)
+    clean_body = re.sub(r"(?i)\bamount\s*:?", "", clean_body)
+    
+    # सारी खाली स्पेस को व्यवस्थित करना
+    lines = [" ".join(line.split()) for line in clean_body.splitlines() if line.strip()]
+    note_text = "\n".join(lines).strip()
+
+    # 100full या 100 full में से रकम (100) निकालना
+    m_amt = re.search(r"(\d+)", note_text)
+    if not m_amt:
+        err = await update.message.reply_text("❌ कृपया सही रकम लिखें!")
+        asyncio.create_task(del_msg(err, 3))
+        return
+
+    amt = int(m_amt.group(1))
+    if amt <= 0:
+        err = await update.message.reply_text("❌ कृपया सही रकम लिखें!")
+        asyncio.create_task(del_msg(err, 3))
+        return
+
+    p1, p1n = plist[0]
+    p2, p2n = plist[1]
 
     if get_bal(p1) < amt or get_bal(p2) < amt:
-        err = await update.message.reply_text("❌ बैलेंस कम है!")
+        err = await update.message.reply_text("❌ प्लेयर का बैलेंस कम है!")
         asyncio.create_task(del_msg(err, 3))
         return
 
@@ -225,47 +258,22 @@ async def msg_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     set_bal(p2, -amt)
     tid = t_count
     t_count += 1
-    prize = int((amt * 2) * 0.90)
 
-    tables[tid] = {"p1": p1, "p1n": p1n, "p2": p2, "p2n": p2n, "amt": amt, "prize": prize}
+    # 10% कमीशन: 100 की टेबल -> 100 खुद के + 90 जीत = 190 कुल प्राइज
+    win_profit = int(amt * 0.90)
+    total_prize = amt + win_profit
+
+    tables[tid] = {"p1": p1, "p1n": p1n, "p2": p2, "p2n": p2n, "amt": amt, "prize": total_prize, "profit": win_profit}
+
     kb = [
-        [InlineKeyboardButton(f"🏆 {p1n} Win", callback_data=f"w|{tid}|{p1}"),
-         InlineKeyboardButton(f"🏆 {p2n} Win", callback_data=f"w|{tid}|{p2}")],
-        [InlineKeyboardButton("❌ Cancel Match", callback_data=f"c|{tid}")]
+        [
+            InlineKeyboardButton("🏆 Player 1 Win", callback_data=f"w|{tid}|{p1}"),
+            InlineKeyboardButton("🏆 Player 2 Win", callback_data=f"w|{tid}|{p2}")
+        ],
+        [InlineKeyboardButton("❌ Cancel Match (एडमिन)", callback_data=f"c|{tid}")]
     ]
-    await update.message.reply_text(
-        f"🔥 **मैच शुरू! (Table #{tid})**\n\n1️⃣ {p1n} vs 2️⃣ {p2n}\n🎮 गेम: {last_line}\n💰 प्राइज: **{prize}** (10% कट)",
-        reply_markup=InlineKeyboardMarkup(kb),
-        parse_mode="Markdown"
-    )
-    await update_pin(context, update.effective_chat.id)
 
-async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    if not await is_admin(update, context, q.from_user.id):
-        await q.answer("❌ सिर्फ एडमिन के लिए!", show_alert=True)
-        return
-    parts = q.data.split("|")
-    it = iter(parts)
-    act = next(it, "")
-    tid = int(next(it, "0"))
-    wid = next(it, "")
-
-    if tid not in tables:
-        await q.answer("⚠️ मैच पूरा हो चुका है।", show_alert=True)
-        return
-    t = tables.pop(tid)
-    if act == "w":
-        wn = t["p1n"] if wid == t["p1"] else t["p2n"]
-        lid = t["p2"] if wid == t["p1"] else t["p1"]
-        nb = set_bal(wid, t["prize"])
-        await q.answer(f"✅ {wn} Win!")
-        await q.edit_message_text(f"🏆 **परिणाम (Table #{tid})**\n\n🎉 विजेता: **{wn}**\n💰 इनाम: **{t['prize']}** (नया बैलेंस: {nb})", parse_mode="Markdown")
-        await dm(context, wid, f"🎉 आप **Table #{tid}** जीत गए! इनाम: **+{t['prize']}** (बैलेंस: **{nb}**)")
-        await dm(context, lid, f"😔 आप **Table #{tid}** हार गए। बैलेंस: **{get_bal(lid)}**")
-    else:
-        b1 = set_bal(t["p1"], t["amt"])
-        b2 = set_bal(t["p2"], t["amt"])
-        await q.answer("❌ Cancel!")
-        await q.edit_message_text(f"❌ **मैच कैंसिल (Table #{tid})**\n\nदोनों के **{t['amt']}** वापस कर दिए गए।", parse_mode="Markdown")
-        await dm(context, t["p1"], f"❌ **Table #{tid}** कैंसिल। आपके **{t['amt']}** वापस आ गए। (बैलेंस: **{b1}**)")
+    msg_text = (
+        f"🔥 **मैच शुरू हो गया है! (Table #{tid})**\n\n"
+        f"1️⃣ {p1n} vs 2️⃣ {p2n}\n"
+        f"📝 **डिटेल्स:** {note_text}\n"
