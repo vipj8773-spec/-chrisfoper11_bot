@@ -1,4 +1,3 @@
-
 import logging
 import os
 import sqlite3
@@ -10,7 +9,7 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Cont
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
-app = Flask(name)
+app = Flask(__name__)
 
 @app.route("/")
 def home():
@@ -48,20 +47,20 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     bal = get_balance(user.id, user.first_name)
     text = (
-        f"🎲 Ludo Table Bot में स्वागत है, {user.first_name}!\n\n"
-        f"💰 आपका बैलेंस: {bal}\n\n"
-        f"कमांड्स:\n"
-        f"• /table 100 - नई टेबल लगाएं\n"
-        f"• /bal - अपना बैलेंस देखें\n"
-        f"• /add 500 - (एडमिन) रिप्लाई करके बैलेंस जोड़ें\n"
-        f"• /cut 500 - (एडमिन) रिप्लाई करके बैलेंस काटें"
+        f"🎲 **Ludo Table Bot में स्वागत है, {user.first_name}!**\n\n"
+        f"💰 आपका बैलेंस: **{bal}**\n\n"
+        f"**कमांड्स:**\n"
+        f"• `/table 100` - नई टेबल लगाएं\n"
+        f"• `/bal` - अपना बैलेंस देखें\n"
+        f"• `/add 500` - (एडमिन) रिप्लाई करके बैलेंस जोड़ें\n"
+        f"• `/cut 500` - (एडमिन) रिप्लाई करके बैलेंस काटें"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
 
 async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     target = update.message.reply_to_message.from_user if update.message.reply_to_message else update.effective_user
     bal = get_balance(target.id, target.first_name)
-    await update.message.reply_text(f"👤 {target.first_name} का कुल बैलेंस: {bal}", parse_mode="Markdown")
+    await update.message.reply_text(f"👤 **{target.first_name}** का कुल बैलेंस: **{bal}**", parse_mode="Markdown")
 
 async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     member = await context.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
@@ -69,13 +68,13 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ यह कमांड सिर्फ एडमिन के लिए है।")
         return
     if not update.message.reply_to_message or not context.args:
-        await update.message.reply_text("⚠️ उपयोग: किसी के मैसेज पर रिप्लाई करके /add 100 लिखें।", parse_mode="Markdown")
+        await update.message.reply_text("⚠️ उपयोग: किसी के मैसेज पर रिप्लाई करके `/add 100` लिखें।", parse_mode="Markdown")
         return
     try:
         amount = int(context.args[0])
         target = update.message.reply_to_message.from_user
         new_bal = update_balance(target.id, amount, target.first_name)
-        await update.message.reply_text(f"✅ {target.first_name} के खाते में {amount} जोड़े गए।\n💰 नया बैलेंस: {new_bal}", parse_mode="Markdown")
+        await update.message.reply_text(f"✅ **{target.first_name}** के खाते में **{amount}** जोड़े गए।\n💰 नया बैलेंस: **{new_bal}**", parse_mode="Markdown")
     except ValueError:
         await update.message.reply_text("❌ कृपया सही नंबर लिखें।")
 
@@ -85,13 +84,13 @@ async def cut_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ यह कमांड सिर्फ एडमिन के लिए है।")
         return
     if not update.message.reply_to_message or not context.args:
-        await update.message.reply_text("⚠️ उपयोग: किसी के मैसेज पर रिप्लाई करके /cut 100 लिखें।", parse_mode="Markdown")
+        await update.message.reply_text("⚠️ उपयोग: किसी के मैसेज पर रिप्लाई करके `/cut 100` लिखें।", parse_mode="Markdown")
         return
     try:
         amount = int(context.args[0])
         target = update.message.reply_to_message.from_user
         new_bal = update_balance(target.id, -amount, target.first_name)
-        await update.message.reply_text(f"✅ {target.first_name} के खाते से {amount} काटे गए।\n💰 नया बैलेंस: {new_bal}", parse_mode="Markdown")
+        await update.message.reply_text(f"✅ **{target.first_name}** के खाते से **{amount}** काटे गए।\n💰 नया बैलेंस: **{new_bal}**", parse_mode="Markdown")
     except ValueError:
         await update.message.reply_text("❌ कृपया सही नंबर लिखें।")
 
@@ -99,7 +98,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global table_counter
     user = update.effective_user
     if not context.args:
-        await update.message.reply_text("⚠️ कृपया रकम लिखें। उदाहरण: /table 100", parse_mode="Markdown")
+        await update.message.reply_text("⚠️ कृपया रकम लिखें। उदाहरण: `/table 100`", parse_mode="Markdown")
         return
     try:
         amount = int(context.args[0])
@@ -111,7 +110,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     bal = get_balance(user.id, user.first_name)
     if bal < amount:
-        await update.message.reply_text(f"❌ आपका बैलेंस कम है! टेबल के लिए {amount} चाहिए, आपके पास {bal} हैं।", parse_mode="Markdown")
+        await update.message.reply_text(f"❌ आपका बैलेंस कम है! टेबल के लिए **{amount}** चाहिए, आपके पास **{bal}** हैं।", parse_mode="Markdown")
         return
 
     t_id = table_counter
@@ -122,7 +121,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("✅ Join Table (खेलें)", callback_data=f"join_{t_id}")],
         [InlineKeyboardButton("❌ Cancel Table", callback_data=f"cancel_{t_id}")]
     ]
-    text = f"🆕 नई Ludo Table #{t_id}\n\n👤 खिलाड़ी 1: {user.first_name}\n💰 टेबल रकम: {amount}\n\nखेलने के लिए नीचे Join Table दबाएं 👇"
+    text = f"🆕 **नई Ludo Table #{t_id}**\n\n👤 खिलाड़ी 1: **{user.first_name}**\n💰 टेबल रकम: **{amount}**\n\nखेलने के लिए नीचे **Join Table** दबाएं 👇"
     await context.bot.send_message(chat_id=update.effective_chat.id, text=text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -167,7 +166,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ],
             [InlineKeyboardButton("❌ Cancel Match (एडमिन)", callback_data=f"cancel_{t_id}")]
         ]
-        msg_text = f"🔥 मैच शुरू हो गया है! (Table #{t_id})\n\n1️⃣ {table['p1_name']} vs 2️⃣ {table['p2_name']}\n💰 कुल प्राइज: {amount * 2}\n\nगेम पूरा होने के बाद एडमिन विजेता चुनें 👇"
+        msg_text = f"🔥 **मैच शुरू हो गया है! (Table #{t_id})**\n\n1️⃣ **{table['p1_name']}** vs 2️⃣ **{table['p2_name']}**\n💰 कुल प्राइज: **{amount * 2}**\n\nगेम पूरा होने के बाद एडमिन विजेता चुनें 👇"
         await query.edit_message_text(text=msg_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
         return
 
@@ -181,19 +180,22 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if p2 is not None:
             update_balance(p1, amount, table["p1_name"])
             update_balance(p2, amount, table["p2_name"])
-        await query.edit_message_text(text=f"❌ Table #{t_id} को एडमिन द्वारा कैंसिल कर दिया गया है।", parse_mode="Markdown")
+        await query.edit_message_text(text=f"❌ **Table #{t_id} को एडमिन द्वारा कैंसिल कर दिया गया है।**", parse_mode="Markdown")
+        return
 
-elif action == "win1":
+    if action == "win1":
         table["active"] = False
         prize = amount * 2
         update_balance(p1, prize, table["p1_name"])
-        await query.edit_message_text(text=f"🏆 मैच परिणाम (Table #{t_id})\n\n🎉 विजेता: {table['p1_name']}\n💰 जीती गई रकम: {prize}", parse_mode="Markdown")
+        await query.edit_message_text(text=f"🏆 **मैच परिणाम (Table #{t_id})**\n\n🎉 विजेता: **{table['p1_name']}**\n💰 जीती गई रकम: **{prize}**", parse_mode="Markdown")
+        return
 
-    elif action == "win2":
+    if action == "win2":
         table["active"] = False
         prize = amount * 2
         update_balance(p2, prize, table["p2_name"])
-        await query.edit_message_text(text=f"🏆 मैच परिणाम (Table #{t_id})\n\n🎉 विजेता: {table['p2_name']}\n💰 जीती गई रकम: {prize}", parse_mode="Markdown")
+        await query.edit_message_text(text=f"🏆 **मैच परिणाम (Table #{t_id})**\n\n🎉 विजेता: **{table['p2_name']}**\n💰 जीती गई रकम: **{prize}**", parse_mode="Markdown")
+        return
 
 def main():
     if not BOT_TOKEN:
@@ -211,5 +213,5 @@ def main():
     print("Ludo Bot चालू हो गया है...")
     application.run_polling()
 
-if name == "main":
+if __name__ == "__main__":
     main()
