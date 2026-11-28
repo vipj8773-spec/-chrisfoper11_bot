@@ -97,12 +97,6 @@ async def is_admin(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: 
     except Exception:
         return False
 
-async def track_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user:
-        save_user(update.effective_user)
-    if update.message and update.message.reply_to_message:
-        save_user(update.message.reply_to_message.from_user)
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     save_user(user)
@@ -144,6 +138,7 @@ async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # 1. किसी के मैसेज पर रिप्लाई करके /add 100 या /minus 100 लिखने पर
     if update.message.reply_to_message:
         if not context.args:
             return None, None, None
@@ -155,11 +150,17 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
         except ValueError:
             return None, None, None
 
+    # 2. /add @user 100 या /add 100 @user लिखने पर
     if len(context.args) >= 2:
-        user_arg = context.args[0]
-        try:
-            amount = int(context.args[1])
-        except ValueError:
+        amount = None
+        user_arg = None
+        for arg in context.args:
+            if arg.isdigit():
+                amount = int(arg)
+            else:
+                user_arg = arg
+
+        if amount is None:
             return None, None, None
 
         if update.message.entities:
@@ -168,7 +169,7 @@ def resolve_target_and_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
                     save_user(ent.user)
                     return ent.user.id, ent.user.first_name, amount
 
-        if user_arg.startswith("@"):
+        if user_arg and user_arg.startswith("@"):
             found = find_user_by_username(user_arg)
             if found:
                 return found[0], found[1], amount
@@ -188,14 +189,14 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if target_id == "NOT_FOUND":
         await update.message.reply_text(
-            f"❌ **{target_name}** का रिकॉर्ड नहीं मिला। कृपया उनसे ग्रुप में एक बार कोई मैसेज करने को कहें या उनके मैसेज पर रिप्लाई करके `/add {amount}` लिखें।",
+            f"❌ **{target_name}** का रिकॉर्ड नहीं मिला। कृपया उनके मैसेज पर रिप्लाई करके `/add {amount}` लिखें।",
             parse_mode="Markdown",
         )
         return
 
     if target_id is None or amount is None or amount <= 0:
         await update.message.reply_text(
-            "⚠️ सही तरीका:\n• `/add @tiger 100`\n• या मैसेज पर रिप्लाई करके `/add 100`",
+            "⚠️ सही तरीका:\n• मैसेज पर रिप्लाई करके `/add 100`\n• या `/add @user 100`",
             parse_mode="Markdown",
         )
         return
@@ -225,7 +226,7 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if target_id is None or amount is None or amount <= 0:
         await update.message.reply_text(
-            "⚠️ सही तरीका:\n• `/minus @golu 100`\n• या मैसेज पर रिप्लाई करके `/minus 100`",
+            "⚠️ सही तरीका:\n• मैसेज पर रिप्लाई करके `/minus 100`\n• या `/minus @user 100`",
             parse_mode="Markdown",
         )
         return
@@ -236,55 +237,60 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_chat.type == "private":
-        return
+# बिना /table के सीधे मैसेज से टेबल बनाने वाला फंक्शन
+async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global table_counter
-    save_user(update.effective_user)
+    if not update.message:
+        return
+
+    if update.effective_user:
+        save_user(update.effective_user)
+    if update.message.reply_to_message:
+        save_user(update.message.reply_to_message.from_user)
+
+    if update.effective_chat.type == "private" or not update.message.text:
+        return
+
+    text = update.message.text.strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+
+    # चेक करें कि कम से कम 3 लाइन हैं या दो यूज़र और एक रकम लिखी है
+    if len(lines) < 3:
+        return
+
+    # आखिरी लाइन से रकम और शर्त (जैसे "100 full") निकालें
+    game_info = lines[-1]
+    parts = game_info.split()
+    if not parts or not parts[0].isdigit():
+        return
+
+    amount = int(parts[0])
+    if amount <= 0:
+        return
 
     # केवल एडमिन ही टेबल लगा सकेगा
     if not await is_admin(update, context, update.effective_user.id):
-        await update.message.reply_text("❌ टेबल सिर्फ एडमिन लगा सकते हैं।")
         return
 
-    # फॉर्मेट चेक: /table @user1 @user2 100
-    if len(context.args) < 3:
-        await update.message.reply_text(
-            "⚠️ सही तरीका:\n`/table @player1 @player2 100`",
-            parse_mode="Markdown",
-        )
-        return
-
-    # रकम निकालें (पहले या आखिरी आर्ग्यूमेंट में से)
-    amount = None
-    user_args = []
-    for arg in context.args:
-        if arg.isdigit():
-            amount = int(arg)
-        else:
-            user_args.append(arg)
-
-    if amount is None or amount <= 0 or len(user_args) < 2:
-        await update.message.reply_text(
-            "❌ कृपया सही यूज़रनेम और रकम लिखें।\nउदाहरण: `/table @player1 @player2 100`",
-            parse_mode="Markdown",
-        )
-        return
-
-    # दोनों खिलाड़ियों को डेटाबेस या मेंशन से ढूंढें
+    # दोनों खिलाड़ियों को ढूंढें
     players = []
     if update.message.entities:
         for ent in update.message.entities:
             if ent.type == "text_mention" and ent.user and not ent.user.is_bot:
                 save_user(ent.user)
-                players.append((ent.user.id, ent.user.first_name))
+                if not any(p[0] == ent.user.id for p in players):
+                    players.append((ent.user.id, ent.user.first_name))
 
-    for u_arg in user_args:
+    for line in lines[:-1]:
         if len(players) >= 2:
             break
-        if u_arg.startswith("@"):
-            found = find_user_by_username(u_arg)
-            if found:
-                if not any(p[0] == found[0] for p in players):
+        for word in line.split():
+            if word.startswith("@"):
+                found = find_user_by_username(word)
+                if found and not any(p[0] == found[0] for p in players):
                     players.append((found[0], found[1]))
-            else:
+                    break
+
+    if len(players) < 2:
+        err_msg = await update.message.reply_text(
+
