@@ -90,6 +90,13 @@ def find_user_by_username(username_str):
     cursor.execute("SELECT user_id, name FROM users WHERE username=?", (clean,))
     return cursor.fetchone()
 
+async def is_admin(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: int) -> bool:
+    try:
+        member = await context.bot.get_chat_member(update.effective_chat.id, user_id)
+        return member.status in ["administrator", "creator"]
+    except Exception:
+        return False
+
 async def track_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user:
         save_user(update.effective_user)
@@ -173,10 +180,7 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
     save_user(update.effective_user)
-    member = await context.bot.get_chat_member(
-        update.effective_chat.id, update.effective_user.id
-    )
-    if member.status not in ["administrator", "creator"]:
+    if not await is_admin(update, context, update.effective_user.id):
         await update.message.reply_text("❌ यह कमांड सिर्फ एडमिन के लिए है।")
         return
 
@@ -206,10 +210,7 @@ async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
     save_user(update.effective_user)
-    member = await context.bot.get_chat_member(
-        update.effective_chat.id, update.effective_user.id
-    )
-    if member.status not in ["administrator", "creator"]:
+    if not await is_admin(update, context, update.effective_user.id):
         await update.message.reply_text("❌ यह कमांड सिर्फ एडमिन के लिए है।")
         return
 
@@ -239,64 +240,51 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         return
     global table_counter
-    user = update.effective_user
-    save_user(user)
+    save_user(update.effective_user)
 
-    if not context.args:
+    # केवल एडमिन ही टेबल लगा सकेगा
+    if not await is_admin(update, context, update.effective_user.id):
+        await update.message.reply_text("❌ टेबल सिर्फ एडमिन लगा सकते हैं।")
+        return
+
+    # फॉर्मेट चेक: /table @user1 @user2 100
+    if len(context.args) < 3:
         await update.message.reply_text(
-            "⚠️ कृपया रकम लिखें। उदाहरण: `/table 100`",
+            "⚠️ सही तरीका:\n`/table @player1 @player2 100`",
             parse_mode="Markdown",
         )
         return
 
-    try:
-        amount = int(context.args[0])
-        if amount <= 0:
-            raise ValueError
-    except ValueError:
-        await update.message.reply_text("❌ कृपया सही रकम लिखें।")
-        return
+    # रकम निकालें (पहले या आखिरी आर्ग्यूमेंट में से)
+    amount = None
+    user_args = []
+    for arg in context.args:
+        if arg.isdigit():
+            amount = int(arg)
+        else:
+            user_args.append(arg)
 
-    bal = get_balance(user.id, user.first_name, user.username)
-    if bal < amount:
+    if amount is None or amount <= 0 or len(user_args) < 2:
         await update.message.reply_text(
-            f"❌ आपका बैलेंस कम है! टेबल के लिए **{amount}** चाहिए, आपके पास **{bal}** हैं।",
+            "❌ कृपया सही यूज़रनेम और रकम लिखें।\nउदाहरण: `/table @player1 @player2 100`",
             parse_mode="Markdown",
         )
         return
 
-    t_id = table_counter
-    table_counter += 1
-    tables[t_id] = {
-        "p1": user.id,
-        "p1_name": user.first_name,
-        "p2": None,
-        "p2_name": None,
-        "amount": amount,
-        "status": "open",
-    }
+    # दोनों खिलाड़ियों को डेटाबेस या मेंशन से ढूंढें
+    players = []
+    if update.message.entities:
+        for ent in update.message.entities:
+            if ent.type == "text_mention" and ent.user and not ent.user.is_bot:
+                save_user(ent.user)
+                players.append((ent.user.id, ent.user.first_name))
 
-    keyboard = [
-        [InlineKeyboardButton("✅ Join Table (खेलें)", callback_data=f"join_{t_id}")],
-        [InlineKeyboardButton("❌ Cancel Table", callback_data=f"cancel_{t_id}")],
-    ]
-    text = (
-        f"🆕 **नई Ludo Table #{t_id}**\n\n"
-        f"👤 खिलाड़ी 1: **{user.first_name}**\n"
-        f"💰 टेबल रकम: **{amount}**\n\n"
-        f"खेलने के लिए नीचे **Join Table** दबाएं 👇"
-    )
-    await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        text=text,
-        reply_markup=InlineKeyboardMarkup(keyboard),
-        parse_mode="Markdown",
-    )
-
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    user = query.from_user
-    save_user(user)
-    data = query.data
-    parts = data.split("_")
-    action = parts[0]
+    for u_arg in user_args:
+        if len(players) >= 2:
+            break
+        if u_arg.startswith("@"):
+            found = find_user_by_username(u_arg)
+            if found:
+                if not any(p[0] == found[0] for p in players):
+                    players.append((found[0], found[1]))
+            else:
