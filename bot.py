@@ -1,6 +1,9 @@
+ᎷᎡ᭄➳߷☠︎︎☠︎︎ 𒆜Chͥriͣsͫtopher𒆜:
 import logging
-import re
+import os
 import sqlite3
+from threading import Thread
+from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
@@ -16,282 +19,271 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 
-# डेटाबेस सेटअप (ताकि बैलेंस हमेशा सेव रहे)
+# Render की Environment Variable से BOT_TOKEN उठाएं
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+
+# Render और पिंगर वेबसाइट (UptimeRobot) के लिए वेब सर्वर
+app = Flask(name)
+
+@app.route("/")
+def home():
+    return "Ludo Table Bot is Alive and Running!"
+
+def run_web():
+    port = int(os.environ.get("PORT", 8080))
+    app.run(host="0.0.0.0", port=port)
+
+# डेटाबेस (बैलेंस और रिकॉर्ड के लिए)
 conn = sqlite3.connect("ludo_bot.db", check_same_thread=False)
 cursor = conn.cursor()
-cursor.execute("""
-    CREATE TABLE IF NOT EXISTS users (
-        user_key TEXT PRIMARY KEY,
-        user_id INTEGER,
-        display_name TEXT,
-        username TEXT,
-        balance REAL DEFAULT 0
-    )
-""")
-cursor.execute("""
-    CREATE TABLE IF NOT EXISTS settings (
-        chat_id INTEGER PRIMARY KEY,
-        pin_msg_id INTEGER,
-        table_counter INTEGER DEFAULT 1
-    )
-""")
+cursor.execute(
+    "CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, name TEXT, balance INTEGER DEFAULT 0)"
+)
 conn.commit()
 
+# एक्टिव टेबल स्टोर करने के लिए
 tables = {}
+table_counter = 1
 
-# नंबर को साफ फॉर्मेट में दिखाने के लिए (जैसे 100.0 को 100 और 747.5 को 747.5)
-def fmt_num(val):
-    return int(val) if val == int(val) else round(val, 2)
-
-# एडमिन चेक
-async def is_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    user_id = update.effective_user.id
-    chat_id = update.effective_chat.id
-    member = await context.bot.get_chat_member(chat_id, user_id)
-    return member.status in ["administrator", "creator"]
-
-# यूजर डेटा सेव/अपडेट करना
-def upsert_user(key: str, display_name: str, user_id: int = None, username: str = None):
-    key = key.lower().strip()
-    cursor.execute("SELECT user_id, display_name, username FROM users WHERE user_key = ?", (key,))
+def get_balance(user_id, name="Player"):
+    cursor.execute("SELECT balance FROM users WHERE user_id=?", (user_id,))
     row = cursor.fetchone()
-    if not row:
+    if row is None:
         cursor.execute(
-            "INSERT INTO users (user_key, user_id, display_name, username, balance) VALUES (?, ?, ?, ?, 0)",
-            (key, user_id, display_name, username),
+            "INSERT INTO users (user_id, name, balance) VALUES (?, ?, 0)",
+            (user_id, name),
         )
-    else:
-        new_uid = user_id if user_id else row
-        new_disp = display_name if display_name else row
-        new_uname = username if username else row
-        cursor.execute(
-            "UPDATE users SET user_id = ?, display_name = ?, username = ? WHERE user_key = ?",
-            (new_uid, new_disp, new_uname, key),
-        )
-    conn.commit()
+        conn.commit()
+        return 0
+    return row
 
-# हर मैसेज से यूजर की जानकारी ट्रैक करना
-async def track_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+def update_balance(user_id, amount, name="Player"):
+    current = get_balance(user_id, name)
+    new_bal = current + amount
+    cursor.execute(
+        "UPDATE users SET balance=?, name=? WHERE user_id=?",
+        (new_bal, name, user_id),
+    )
+    conn.commit()
+    return new_bal
+
+# /start और /help कमांड
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    if not user or user.is_bot:
-        return
-    key = user.username.lower() if user.username else str(user.id)
-    upsert_user(key, user.first_name, user.id, user.username)
-
-# पिन की गई मास्टर बैलेंस लिस्ट को अपडेट करना (फोटो के जैसा डिज़ाइन)
-async def update_pinned_list(chat_id: int, context: ContextTypes.DEFAULT_TYPE):
-    cursor.execute("SELECT user_key, user_id, display_name, username, balance FROM users WHERE balance != 0")
-    rows = cursor.fetchall()
-
-    # नाम के अनुसार A-Z सॉर्ट करें
-    rows.sort(key=lambda x: x.lower())
-
-    sep = "=::=::=::=::=::=::=::=::=::=::="
-    lines = ["💖 Thanks everyone for playing with us! 💰\n", sep]
-
-    for idx, (ukey, uid, disp, uname, bal) in enumerate(rows, start=1):
-        safe_name = disp.replace("<", "").replace(">", "")
-        if uid:
-            name_link = f'<a href="tg://user?id={uid}">{safe_name}</a>'
-        elif uname:
-            name_link = f'<a href="https://t.me{uname}">{safe_name}</a>'
-        else:
-            name_link = safe_name
-
-        lines.append(f"{idx}. {name_link} = {fmt_num(bal)}")
-
-        # हर 10 नाम के बाद सेपरेटर लाइन जोड़ें
-        if idx % 10 == 0 and idx != len(rows):
-            lines.append(sep)
-
-    lines.append(sep)
-    full_text = "\n".join(lines)
-
-    cursor.execute("SELECT pin_msg_id FROM settings WHERE chat_id = ?", (chat_id,))
-    setting = cursor.fetchone()
-    pin_msg_id = setting if setting else None
-
-    try:
-        if pin_msg_id:
-            await context.bot.edit_message_text(
-                chat_id=chat_id,
-                message_id=pin_msg_id,
-                text=full_text,
-                parse_mode="HTML",
-                disable_web_page_preview=True,
-            )
-            return
-    except Exception:
-        pass
-
-    msg = await context.bot.send_message(
-        chat_id=chat_id,
-        text=full_text,
-        parse_mode="HTML",
-        disable_web_page_preview=True,
+    bal = get_balance(user.id, user.first_name)
+    text = (
+        f"🎲 Ludo Table Bot में स्वागत है, {user.first_name}!\n\n"
+        f"💰 आपका बैलेंस: {bal}\n\n"
+        f"कमांड्स:\n"
+        f"• /table 100 - 100 की नई टेबल लगाएं\n"
+        f"• /bal - अपना बैलेंस देखें\n"
+        f"• /add 500 - (सिर्फ एडमिन) किसी के मैसेज पर रिप्लाई करके बैलेंस जोड़ें\n"
+        f"• /cut 500 - (सिर्फ एडमिन) किसी के मैसेज पर रिप्लाई करके बैलेंस काटें"
     )
-    await context.bot.pin_chat_message(chat_id=chat_id, message_id=msg.message_id)
-    cursor.execute(
-        "INSERT OR REPLACE INTO settings (chat_id, pin_msg_id, table_counter) VALUES (?, ?, COALESCE((SELECT table_counter FROM settings WHERE chat_id = ?), 1))",
-        (chat_id, msg.message_id, chat_id),
+    await update.message.reply_text(text, parse_mode="Markdown")
+
+# बैलेंस चेक करें (/bal)
+async def check_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    target = update.message.reply_to_message.from_user if update.message.reply_to_message else update.effective_user
+    bal = get_balance(target.id, target.first_name)
+    await update.message.reply_text(
+        f"👤 {target.first_name} का कुल बैलेंस: {bal}", parse_mode="Markdown"
     )
-    conn.commit()
 
-# यूजर को ढूंढने का हेल्पर (Reply या @username से)
-def resolve_target(update: Update, args: list):
-    if update.message.reply_to_message:
-        u = update.message.reply_to_message.from_user
-        key = u.username.lower() if u.username else str(u.id)
-        upsert_user(key, u.first_name, u.id, u.username)
-        return key, float(args)
-    elif len(args) >= 2:
-        raw = args.replace("@", "").strip()
-        key = raw.lower()
-        upsert_user(key, raw, None, raw)
-        return key, float(args)
-    return None, 0
-
-# /add कमांड
-async def add_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not await is_admin(update, context):
-        return
-    try:
-        key, amount = resolve_target(update, context.args)
-        if not key:
-            return
-        cursor.execute("UPDATE users SET balance = balance + ? WHERE user_key = ?", (amount, key))
-        conn.commit()
-        await update.message.delete()
-        await update_pinned_list(update.effective_chat.id, context)
-    except Exception as e:
-        logging.error(f"Add error: {e}")
-
-# /minus कमांड
-async def minus_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not await is_admin(update, context):
-        return
-    try:
-        key, amount = resolve_target(update, context.args)
-        if not key:
-            return
-        cursor.execute("UPDATE users SET balance = balance - ? WHERE user_key = ?", (amount, key))
-        conn.commit()
-        await update.message.delete()
-        await update_pinned_list(update.effective_chat.id, context)
-    except Exception as e:
-        logging.error(f"Minus error: {e}")
-
-# /list कमांड
-async def list_balances(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not await is_admin(update, context):
-        return
-    await update.message.delete()
-    await update_pinned_list(update.effective_chat.id, context)
-
-# /reset कमांड (टेबल नंबर को वापस 1 पर सेट करने के लिए)
-async def reset_table_counter(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not await is_admin(update, context):
-        return
+# एडमिन द्वारा बैलेंस जोड़ना (/add)
+async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
-    cursor.execute(
-        "INSERT OR REPLACE INTO settings (chat_id, pin_msg_id, table_counter) VALUES (?, (SELECT pin_msg_id FROM settings WHERE chat_id = ?), 1)",
-        (chat_id, chat_id),
-    )
-    conn.commit()
-    await update.message.delete()
-    msg = await context.bot.send_message(chat_id, "🔄 टेबल नंबर वापस **1** से रीसेट कर दिया गया है।", parse_mode="Markdown")
-    # 3 सेकंड बाद सूचना मैसेज हटा दें
-    import asyncio
-    await asyncio.sleep(3)
-    await msg.delete()
-
-# टेबल लगाना (@user1 @user2 amount)
-async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.message.text:
+    user = update.effective_user
+    member = await context.bot.get_chat_member(chat_id, user.id)
+    if member.status not in ["administrator", "creator"]:
+        await update.message.reply_text("❌ यह कमांड सिर्फ ग्रुप एडमिन के लिए है।")
         return
 
-    await track_user(update, context)
-
-    if not await is_admin(update, context):
+    if not update.message.reply_to_message or not context.args:
+        await update.message.reply_text("⚠️ उपयोग: किसी यूज़र के मैसेज पर रिप्लाई करके /add 100 लिखें।", parse_mode="Markdown")
         return
 
-    text = update.message.text.strip()
-    match = re.match(r"^@(\w+)\s+@(\w+)\s+(\d+(?:\.\d+)?)$", text)
-    if not match:
-        return
+    try:
+        amount = int(context.args)
+        target = update.message.reply_to_message.from_user
+        new_bal = update_balance(target.id, amount, target.first_name)
+        await update.message.reply_text(
+            f"✅ {target.first_name} के खाते में {amount} जोड़ दिए गए।\n💰 नया बैलेंस: {new_bal}",
+            parse_mode="Markdown",
+        )
+    except ValueError:
+        await update.message.reply_text("❌ कृपया सही नंबर लिखें।")
 
-    p1_raw, p2_raw, amt_str = match.groups()
-    amount = float(amt_str)
-
-    p1_key = p1_raw.lower()
-    p2_key = p2_raw.lower()
-    upsert_user(p1_key, p1_raw, None, p1_raw)
-    upsert_user(p2_key, p2_raw, None, p2_raw)
-
+# एडमिन द्वारा बैलेंस काटना (/cut)
+async def cut_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
-    cursor.execute("SELECT table_counter FROM settings WHERE chat_id = ?", (chat_id,))
-    row = cursor.fetchone()
-    t_id = row if row else 1
+    user = update.effective_user
+    member = await context.bot.get_chat_member(chat_id, user.id)
+    if member.status not in ["administrator", "creator"]:
+        await update.message.reply_text("❌ यह कमांड सिर्फ ग्रुप एडमिन के लिए है।")
+        return
 
-    cursor.execute(
-        "INSERT OR REPLACE INTO settings (chat_id, pin_msg_id, table_counter) VALUES (?, (SELECT pin_msg_id FROM settings WHERE chat_id = ?), ?)",
-        (chat_id, chat_id, t_id + 1),
-    )
-    conn.commit()
+    if not update.message.reply_to_message or not context.args:
+        await update.message.reply_text("⚠️ उपयोग: किसी यूज़र के मैसेज पर रिप्लाई करके /cut 100 लिखें।", parse_mode="Markdown")
+        return
+
+    try:
+        amount = int(context.args)
+        target = update.message.reply_to_message.from_user
+        new_bal = update_balance(target.id, -amount, target.first_name)
+        await update.message.reply_text(
+            f"✅ {target.first_name} के खाते से {amount} काट लिए गए।\n💰 नया बैलेंस: {new_bal}",
+            parse_mode="Markdown",
+        )
+    except ValueError:
+        await update.message.reply_text("❌ कृपया सही नंबर लिखें।")
+
+# नई टेबल लगाना (/table)
+async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global table_counter
+    chat_id = update.effective_chat.id
+    user = update.effective_user
+
+    if not context.args:
+        await update.message.reply_text("⚠️ कृपया रकम लिखें। उदाहरण: /table 100", parse_mode="Markdown")
+        return
+
+    try:
+        amount = int(context.args)
+        if amount <= 0:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("❌ कृपया सही रकम लिखें।")
+        return
+
+    bal = get_balance(user.id, user.first_name)
+    if bal < amount:
+        await update.message.reply_text(
+            f"❌ आपका बैलेंस कम है! टेबल लगाने के लिए {amount} चाहिए, आपके पास {bal} हैं।",
+            parse_mode="Markdown",
+        )
+        return
+
+    t_id = table_counter
+    table_counter += 1
 
     tables[t_id] = {
-        "p1": p1_raw,
-        "p2": p2_raw,
-        "p1_key": p1_key,
-        "p2_key": p2_key,
+        "p1": user.id,
+        "p1_name": user.first_name,
+        "p2": None,
+        "p2_name": None,
         "amount": amount,
-        "status": "active",
+        "active": True,
     }
 
-    await update.message.delete()
+    keyboard = [
+        [InlineKeyboardButton("✅ Join Table (खेलें)", callback_data=f"join_{t_id}")],
+        [InlineKeyboardButton("❌ Cancel Table", callback_data=f"cancel_{t_id}")],
+    ]
 
     table_text = (
-        f"🎲 𝑻𝒂𝒃𝒍𝒆 𝑵𝒐. {t_id}\n\n"
-        f"(1). @{p1_raw}\n\n"
-        f"(2). @{p2_raw}\n\n"
-        f"{fmt_num(amount)} ✅ 𝗕𝗘𝗦𝗧 ★ 𝗢𝗙 ★ 𝗟𝗨𝗖𝗞 🎯🎯"
+        f"🆕 नई Ludo Table #{t_id}\n\n"
+        f"👤 खिलाड़ी 1: {user.first_name}\n"
+        f"💰 टेबल रकम: {amount}\n\n"
+        f"खेलने के लिए नीचे Join Table दबाएं 👇"
     )
-
-    keyboard = [
-        [
-            InlineKeyboardButton(f"#win 🏆 ({p1_raw})", callback_data=f"win_{t_id}_1"),
-            InlineKeyboardButton(f"#win 🏆 ({p2_raw})", callback_data=f"win_{t_id}_2"),
-        ],
-        [
-            InlineKeyboardButton("cancel this table ❌", callback_data=f"cancel_{t_id}")
-        ],
-    ]
 
     await context.bot.send_message(
         chat_id=chat_id,
         text=table_text,
         reply_markup=InlineKeyboardMarkup(keyboard),
+        parse_mode="Markdown",
     )
 
-# Win और Cancel बटन हैंडलर
+# Join, Win और Cancel बटन हैंडलर
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     chat_id = update.effective_chat.id
-
-    member = await context.bot.get_chat_member(chat_id, query.from_user.id)
-    if member.status not in ["administrator", "creator"]:
-        await query.answer("❌ केवल एडमिन ही इसे दबा सकते हैं!", show_alert=True)
-        return
+    user = query.from_user
 
     parts = query.data.split("_")
     action, t_id = parts, int(parts)
 
-    if t_id not in tables or tables[t_id]["status"] != "active":
-        await query.answer("⚠️ यह टेबल बंद हो चुकी है।", show_alert=True)
+    if t_id not in tables or not tables[t_id]["active"]:
+        await query.answer("⚠️ यह टेबल बंद हो चुकी है!", show_alert=True)
         return
 
     table = tables[t_id]
     p1, p2, amount = table["p1"], table["p2"], table["amount"]
 
-    if action == "cancel":
+    # 1. दूसरा खिलाड़ी टेबल जॉइन करे
+    if action == "join":
+        if user.id == p1:
+            await query.answer("⚠️ आप अपनी ही टेबल जॉइन नहीं कर सकते!", show_alert=True)
+            return
+        if p2 is not None:
+            await query.answer("❌ यह टेबल पहले ही फुल हो चुकी है!", show_alert=True)
+            return
 
+        bal2 = get_balance(user.id, user.first_name)
+        bal1 = get_balance(p1, table["p1_name"])
+
+        if bal2 < amount:
+            await query.answer(f"❌ आपके पास पर्याप्त बैलेंस ({amount}) नहीं है!", show_alert=True)
+            return
+        if bal1 < amount:
+            await query.answer("❌ पहले खिलाड़ी का बैलेंस कम हो गया है!", show_alert=True)
+            return
+
+        # दोनों के खाते से रकम होल्ड (काट) करें
+        update_balance(p1, -amount, table["p1_name"])
+        update_balance(user.id, -amount, user.first_name)
+
+        table["p2"] = user.id
+        table["p2_name"] = user.first_name
+
+keyboard = [
+            [
+                InlineKeyboardButton(f"🏆 {table['p1_name']} Win", callback_data=f"win1_{t_id}"),
+                InlineKeyboardButton(f"🏆 {table['p2_name']} Win", callback_data=f"win2_{t_id}"),
+            ],
+            [InlineKeyboardButton("❌ Cancel Match (एडमिन)", callback_data=f"cancel_{t_id}")],
+        ]
+
+        await query.edit_message_text(
+            text=(
+                f"🔥 मैच शुरू हो गया है! (Table #{t_id})\n\n"
+                f"1️⃣ {table['p1_name']} vs 2️⃣ {table['p2_name']}\n"
+                f"💰 कुल प्राइज: {amount * 2}\n\n"
+                f"गेम पूरा होने के बाद एडमिन विजेता चुनें 👇"
+            ),
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode="Markdown",
+        )
+        return
+
+    # Win और Cancel बटन सिर्फ एडमिन दबा सकते हैं
+    member = await context.bot.get_chat_member(chat_id, user.id)
+    if member.status not in ["administrator", "creator"]:
+        await query.answer("❌ केवल एडमिन ही यह बटन दबा सकते हैं!", show_alert=True)
+        return
+
+    # 2. टेबल कैंसिल करना
+    if action == "cancel":
+        table["active"] = False
+        if p2 is not None:
+            update_balance(p1, amount, table["p1_name"])
+            update_balance(p2, amount, table["p2_name"])
+        await query.edit_message_text(
+            text=f"❌ Table #{t_id} को एडमिन द्वारा कैंसिल कर दिया गया है। (बैलेंस वापस कर दिया गया है)",
+            parse_mode="Markdown",
+        )
+
+    # 3. खिलाड़ी 1 जीते
+    elif action == "win1":
+        table["active"] = False
+        prize = amount * 2
+        update_balance(p1, prize, table["p1_name"])
+        await query.edit_message_text(
+            text=(
+                f"🏆 मैच परिणाम (Table #{t_id})\n\n"
+                f"🎉 विजेता: {table['p1_name']}\n"
+                f"💰 जीती गई रकम: {prize}"
+            ),
+            parse_mode="Markdown",
+        )
