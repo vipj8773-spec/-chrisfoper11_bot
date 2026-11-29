@@ -3,12 +3,17 @@ import logging
 import os
 import re
 import sqlite3
+import traceback
 from threading import Thread
 from flask import Flask
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO
+)
+
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 
 app = Flask(__name__)
@@ -306,6 +311,3 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await q.answer()
-    parts = q.data.split("|")
-    action = parts[0]
-    tid = int(parts[1])
