@@ -300,6 +300,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
+  
     if not await is_admin(update, context, q.from_user.id):
         await q.answer("❌ सिर्फ़ एडमिन ही यह बटन दबा सकते हैं!", show_alert=True)
         return
@@ -309,4 +310,6 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = parts[0]
     tid = int(parts[1])
 
-    if tid not in tables:awaitq.edit_messqge_text("retirn
+    if tid not in tables:
+        await q.edit_message_text("⚠️ यह टेबल पहले ही बंद हो चुकी है।")
+        return  
