@@ -236,7 +236,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.create_task(del_msg(err, 4))
         return
 
-clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
+    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
     clean_body = re.sub(r"(?i)\bplayer\s*\d*\s*:?", "", clean_body)
     clean_body = re.sub(r"(?i)\bamount\s*:?", "", clean_body)
 
