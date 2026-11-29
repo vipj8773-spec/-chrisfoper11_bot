@@ -316,7 +316,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb))
-await dm(context, p1, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
+    await dm(context, p1, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
     await dm(context, p2, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
     await update_pin(context, update.effective_chat.id)
 
