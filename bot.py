@@ -309,4 +309,4 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = parts[0]
     tid = int(parts[1])
 
-    if tid not in tables:
+    if tid not in tables:awaitq.edit_messqge_text("retirn
