@@ -315,6 +315,6 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 if __name__ == "__main__":
     Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000))), daemon=True).start()
-    application = Application.builder().token(TOKEN).build()
+        application = Application.builder().token(os.environ.get("BOT_TOKEN", "").strip()).build()
     application.add_handler(CallbackQueryHandler(btn_handler))
     application.run_polling()
