@@ -282,4 +282,5 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    if not await is_admin(update, context, q.from_user.id):
+    is_adm = await is_admin(update, context, q.from_user.id)
+    if not is_adm:
