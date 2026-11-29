@@ -10,17 +10,19 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CLUB_NAME = "🎲 SK NIGHT CLUB 🎲"  # यहाँ अपने क्लब का नाम बदल सकते हैं
 
 app = Flask(__name__)
 
+
 @app.route("/")
 def home():
-    return "बॉट 24/7 चालू है!"
+    return "Bot is running!"
+
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
+
 
 conn = sqlite3.connect("ludo.db", check_same_thread=False)
 cur = conn.cursor()
@@ -31,6 +33,7 @@ conn.commit()
 tables = {}
 t_count = 1
 
+
 async def del_msg(msg, sec=2):
     await asyncio.sleep(sec)
     try:
@@ -38,23 +41,25 @@ async def del_msg(msg, sec=2):
     except Exception:
         pass
 
+
 def get_user(uname):
     u = uname.lstrip("@").lower()
     cur.execute("SELECT uid, bal FROM users WHERE uname=?", (u,))
     r = cur.fetchone()
     if r:
-        uid_v, bal_v = r
-        return uid_v, f"@{u}", bal_v
+        return r[0], f"@{u}", r[1]
     uid = f"u_{u}"
     cur.execute("INSERT INTO users VALUES (?, ?, 0)", (uid, u))
     conn.commit()
     return uid, f"@{u}", 0
+
 
 def get_user_by_tg(user):
     uid = str(user.id)
     save_tg_user(user)
     disp = f"@{user.username}" if user.username else f"[{user.first_name}](tg://user?id={uid})"
     return uid, disp, get_bal(uid)
+
 
 def save_tg_user(user):
     if not user or user.is_bot:
@@ -65,9 +70,8 @@ def save_tg_user(user):
         cur.execute("SELECT uid, bal FROM users WHERE uname=? AND uid!=?", (u, uid))
         old = cur.fetchone()
         if old:
-            old_uid, old_bal = old
-            cur.execute("DELETE FROM users WHERE uid=?", (old_uid,))
-            cur.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", (uid, u, old_bal))
+            cur.execute("DELETE FROM users WHERE uid=?", (old[0],))
+            cur.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", (uid, u, old[1]))
             conn.commit()
             return
     cur.execute("SELECT bal FROM users WHERE uid=?", (uid,))
@@ -77,16 +81,19 @@ def save_tg_user(user):
         cur.execute("UPDATE users SET uname=? WHERE uid=?", (u, uid))
     conn.commit()
 
+
 def get_bal(uid):
     cur.execute("SELECT bal FROM users WHERE uid=?", (str(uid),))
     r = cur.fetchone()
     return r[0] if r else 0
+
 
 def set_bal(uid, amt):
     nb = max(0, get_bal(uid) + amt)
     cur.execute("UPDATE users SET bal=? WHERE uid=?", (nb, str(uid)))
     conn.commit()
     return nb
+
 
 async def is_admin(update, context, uid):
     if not str(uid).isdigit():
@@ -97,12 +104,14 @@ async def is_admin(update, context, uid):
     except Exception:
         return False
 
+
 async def dm(context, uid, text):
     if str(uid).isdigit():
         try:
             await context.bot.send_message(int(uid), text, parse_mode="Markdown")
         except Exception:
             pass
+
 
 async def update_pin(context, cid):
     cur.execute("SELECT uname, uid, bal FROM users WHERE bal > 0 ORDER BY bal DESC")
@@ -137,6 +146,7 @@ async def update_pin(context, cid):
     except Exception:
         pass
 
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
@@ -144,13 +154,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.create_task(del_msg(update.message, 2))
     await update.message.reply_text(f"💰 आपका बैलेंस: **₹{get_bal(u.id)}**", parse_mode="Markdown")
 
+
 async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
-    first_arg = next(iter(args), "")
+    first_arg = args[0] if args else ""
     if first_arg.startswith("@"):
         _, disp, b = get_user(first_arg)
         await update.message.reply_text(f"👤 {disp} का बैलेंस: **₹{b}**", parse_mode="Markdown")
@@ -159,6 +170,7 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"👤 {disp} का बैलेंस: **₹{b}**", parse_mode="Markdown")
     else:
         await update.message.reply_text(f"💰 आपका बैलेंस: **₹{get_bal(u.id)}**", parse_mode="Markdown")
+
 
 async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
     if update.effective_chat.type == "private":
@@ -186,11 +198,14 @@ async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
     await dm(context, uid, f"💰 आपके खाते में **₹{amt_arg}** {word}।\nनया बैलेंस: **₹{nb}**")
     await update_pin(context, update.effective_chat.id)
 
+
 async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await add_minus(update, context, 1)
 
+
 async def minus_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await add_minus(update, context, -1)
+
 
 async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global t_count
@@ -253,25 +268,26 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_prize = amt + win_profit
 
     tables[tid] = {
-        "p1": p1, "p1n": p1n,
-        "p2": p2, "p2n": p2n,
-        "amt": amt, "prize": total_prize, "profit": win_profit
+        "p1": p1,
+        "p1n": p1n,
+        "p2": p2,
+        "p2n": p2n,
+        "amt": amt,
+        "prize": total_prize,
+        "profit": win_profit,
     }
 
-    # हिंदी बटन (पहली फोटो की तरह)
     kb = [
         [
             InlineKeyboardButton("🏆 P1 जीता", callback_data=f"w|{tid}|{p1}"),
-            InlineKeyboardButton("🏆 P2 जीता", callback_data=f"w|{tid}|{p2}")
+            InlineKeyboardButton("🏆 P2 जीता", callback_data=f"w|{tid}|{p2}"),
         ],
-        [InlineKeyboardButton("❌ रद्द करें (CANCEL)", callback_data=f"c|{tid}")]
+        [InlineKeyboardButton("❌ रद्द करें (CANCEL)", callback_data=f"c|{tid}")],
     ]
 
     amt_line = f"₹{amt} 🎲 {extra_msg}" if extra_msg else f"₹{amt} 🎲"
 
-    # हिंदी में टेबल मैसेज (पहली फोटो जैसा)
     msg_text = (
-        f"**{CLUB_NAME}**\n"
         f"**टेबल नंबर {tid}**\n\n"
         f"(1). {p1n}\n\n"
         f"(2). {p2n}\n\n"
@@ -281,6 +297,16 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     await update_pin(context, update.effective_chat.id)
 
+
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     if not await is_admin(update, context, q.from_user.id):
+        await q.answer("❌ सिर्फ़ एडमिन ही यह बटन दबा सकते हैं!", show_alert=True)
+        return
+
+    await q.answer()
+    parts = q.data.split("|")
+    action = parts[0]
+    tid = int(parts[1])
+
+    if tid not in tables
