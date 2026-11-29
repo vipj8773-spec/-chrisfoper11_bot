@@ -219,7 +219,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             plist.append((uid, disp))
 
     if len(plist) < 2:
-        err = await update.message.reply_text("❌ कृपया 2 प्लेयर और रकम लिखें! (जैसे: /new @user1 @user2 100 full)")
+        err = await update.message.reply_text("❌ कृपया 2 प्लेयर और रकम लिखें! (जैसे: /new @user1 @user2 200 500++ no iphone)")
         asyncio.create_task(del_msg(err, 4))
         return
 
@@ -228,7 +228,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     clean_body = re.sub(r"(?i)\bamount\s*:?", "", clean_body)
 
     lines = [" ".join(line.split()) for line in clean_body.splitlines() if line.strip()]
-    note_text = "\n".join(lines).strip()
+    note_text = " ".join(lines).strip()
 
     m_amt = re.search(r"(\d+)", note_text)
     if not m_amt:
@@ -241,6 +241,9 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         err = await update.message.reply_text("❌ कृपया सही रकम लिखें!")
         asyncio.create_task(del_msg(err, 3))
         return
+
+    # रकम के बाद लिखा गया बाकी मैसेज निकालना (जैसे: 500++ no iphone)
+    extra_msg = note_text[m_amt.end():].strip()
 
     it = iter(plist)
     p1, p1n = next(it)
@@ -261,6 +264,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     tables[tid] = {"p1": p1, "p1n": p1n, "p2": p2, "p2n": p2n, "amt": amt, "prize": total_prize, "profit": win_profit}
 
+    # बटन पहले जैसे ही रखे गए हैं
     kb = [
         [
             InlineKeyboardButton("🏆 Player 1 Win", callback_data=f"w|{tid}|{p1}"),
@@ -269,56 +273,16 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("❌ Cancel Match (एडमिन)", callback_data=f"c|{tid}")]
     ]
 
+    # रकम के बाद वाला टेक्स्ट जोड़ना
+    amt_line = f"₹{amt} 🎲 {extra_msg}" if extra_msg else f"₹{amt} 🎲"
+
+    # फोटो जैसा नया टेबल फॉर्मेट और प्लेयर के आगे ✅ इमोजी
     msg_text = (
-        f"🔥 **मैच शुरू हो गया है! (Table #{tid})**\n\n"
-        f"1️⃣ {p1n} vs 2️⃣ {p2n}\n"
-        f"📝 **डिटेल्स:** {note_text}\n"
-        f"💰 कुल प्राइज: **{total_prize}** ({amt} + {win_profit} Win)\n\n"
-        f"गेम पूरा होने के बाद एडमिन विजेता चुनें 👇"
+        f"🎲**SK NIGHT CLUB**🎲\n"
+        f"**TABLE NO {tid}**\n\n"
+        f"(1). {p1n} ✅\n\n"
+        f"(2). {p2n} ✅\n\n"
+        f"**{amt_line}**"
     )
 
     await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-    await update_pin(context, update.effective_chat.id)
-
-async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    is_adm = await is_admin(update, context, q.from_user.id)
-    if is_adm:
-        parts = q.data.split("|")
-        it = iter(parts)
-        act = next(it, "")
-        tid = int(next(it, "0"))
-        wid = next(it, "")
-        if tid in tables:
-            t = tables.pop(tid)
-            if act == "w":
-                wn = t["p1n"] if wid == t["p1"] else t["p2n"]
-                lid = t["p2"] if wid == t["p1"] else t["p1"]
-                nb = set_bal(wid, t["prize"])
-                await q.answer(f"✅ {wn} विजेता!")
-                await q.edit_message_text(f"🏆 **परिणाम (Table #{tid})**\n\n🎉 विजेता: {wn}\n💰 इनाम: **{t['prize']}** ({t['amt']} + {t['profit']} Win)\n💳 नया बैलेंस: **{nb}**", parse_mode="Markdown")
-                await dm(context, wid, f"🎉 बधाई हो! आप **Table #{tid}** जीत गए!\n💰 आपके खाते में **{t['prize']}** ({t['amt']} + {t['profit']} Win) जोड़े गए।\n💳 नया बैलेंस: **{nb}**")
-                await dm(context, lid, f"😔 आप **Table #{tid}** हार गए।\n💳 वर्तमान बैलेंस: **{get_bal(lid)}**")
-            else:
-                b1 = set_bal(t["p1"], t["amt"])
-                b2 = set_bal(t["p2"], t["amt"])
-                await q.answer("❌ मैच कैंसिल!")
-                await q.edit_message_text(f"❌ **मैच कैंसिल (Table #{tid})**\n\n1️⃣ {t['p1n']} और 2️⃣ {t['p2n']} के **{t['amt']}** वापस कर दिए गए।", parse_mode="Markdown")
-                await dm(context, t["p1"], f"❌ **Table #{tid}** कैंसिल हो गई। आपके **{t['amt']}** वापस कर दिए गए हैं।\n💳 नया बैलेंस: **{b1}**")
-                await dm(context, t["p2"], f"❌ **Table #{tid}** कैंसिल हो गई। आपके **{t['amt']}** वापस कर दिए गए हैं।\n💳 नया बैलेंस: **{b2}**")
-            await update_pin(context, q.message.chat_id)
-        else:
-            await q.answer("⚠️ यह मैच पहले ही पूरा हो चुका है।", show_alert=True)
-    else:
-        await q.answer("❌ सिर्फ एडमिन के लिए!", show_alert=True)
-
-if __name__ == "__main__":
-    Thread(target=run_web, daemon=True).start()
-    bot_app = Application.builder().token(BOT_TOKEN).build()
-    bot_app.add_handler(CommandHandler("start", start))
-    bot_app.add_handler(CommandHandler("bal", bal_cmd))
-    bot_app.add_handler(CommandHandler("add", add_cmd))
-    bot_app.add_handler(CommandHandler("minus", minus_cmd))
-    bot_app.add_handler(CommandHandler("new", new_cmd))
-    bot_app.add_handler(CallbackQueryHandler(btn_handler))
-    bot_app.run_polling(drop_pending_updates=True)
