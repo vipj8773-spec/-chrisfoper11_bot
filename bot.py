@@ -242,7 +242,6 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.create_task(del_msg(err, 3))
         return
 
-    # रकम के बाद लिखा गया बाकी मैसेज निकालना (जैसे: 500++ no iphone)
     extra_msg = note_text[m_amt.end():].strip()
 
     it = iter(plist)
@@ -264,7 +263,6 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     tables[tid] = {"p1": p1, "p1n": p1n, "p2": p2, "p2n": p2n, "amt": amt, "prize": total_prize, "profit": win_profit}
 
-    # बटन पहले जैसे ही रखे गए हैं
     kb = [
         [
             InlineKeyboardButton("🏆 Player 1 Win", callback_data=f"w|{tid}|{p1}"),
@@ -273,10 +271,8 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("❌ Cancel Match (एडमिन)", callback_data=f"c|{tid}")]
     ]
 
-    # रकम के बाद वाला टेक्स्ट जोड़ना
     amt_line = f"₹{amt} 🎲 {extra_msg}" if extra_msg else f"₹{amt} 🎲"
 
-    # फोटो जैसा नया टेबल फॉर्मेट और प्लेयर के आगे ✅ इमोजी
     msg_text = (
         f"🎲**SK NIGHT CLUB**🎲\n"
         f"**TABLE NO {tid}**\n\n"
@@ -286,3 +282,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+    await update_pin(context, update.effective_chat.id)
+
+async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
