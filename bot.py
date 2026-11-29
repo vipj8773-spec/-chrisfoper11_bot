@@ -131,11 +131,11 @@ async def update_pin(context, cid):
             txt += f"• {name} : ₹{b}\n"
 
     cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
-    p = cur.fetchone()  
-    
+    p = cur.fetchone()
+
     if p:
         try:
-            await context.bot.edit_message_text(txt, chat_id=cid, message_id=p, parse_mode="Markdown")
+            await context.bot.edit_message_text(txt, chat_id=cid, message_id=p[0], parse_mode="Markdown")
             return
         except Exception:
             pass
@@ -162,7 +162,7 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
-    first_arg = args if args else ""
+    first_arg = args[0] if args else ""
     if first_arg.startswith("@"):
         _, disp, b = get_user(first_arg)
         await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="Markdown")
@@ -252,8 +252,8 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     amt = int(m_amt.group(1))
     extra_msg = note_text[m_amt.end():].strip()
 
-    p1, p1n = plist
-    p2, p2n = plist
+    p1, p1n = plist[0]
+    p2, p2n = plist[1]
 
     if get_bal(p1) < amt or get_bal(p2) < amt:
         err = await update.message.reply_text("❌ खिलाड़ी का बैलेंस कम है!")
@@ -307,61 +307,8 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await q.answer()
     parts = q.data.split("|")
-    action = parts
-    tid = int(parts)
+    action = parts[0]
+    tid = int(parts[1])
 
     if tid not in tables:
         await q.edit_message_text("⚠️ यह टेबल पहले ही बंद हो चुकी है।")
-        return
-
-    t = tables.pop(tid)
-
-    if action == "c":
-        set_bal(t["p1"], t["amt"])
-        set_bal(t["p2"], t["amt"])
-        res_text = (
-            f"टेबल नंबर {tid} — ❌ रद्द (CANCEL)\n\n"
-            f"(1). {t['p1n']}\n"
-            f"(2). {t['p2n']}\n\n"
-            f"💰 दोनों खिलाड़ियों को ₹{t['amt']} वापस कर दिए गए हैं।"
-        )
-        await q.edit_message_text(res_text, parse_mode="Markdown")
-        await dm(context, t["p1"], f"❌ टेबल नंबर {tid} रद्द हो गई है। आपके ₹{t['amt']} वापस मिल गए हैं।")
-        await dm(context, t["p2"], f"❌ टेबल नंबर {tid} रद्द हो गई है। आपके ₹{t['amt']} वापस मिल गए हैं।")
-
-    elif action == "w":
-        winner_id = parts
-        winner_name = t["p1n"] if winner_id == t["p1"] else t["p2n"]
-        loser_name = t["p2n"] if winner_id == t["p1"] else t["p1n"]
-        nb = set_bal(winner_id, t["prize"])
-
-        res_text = (
-            f"टेबल नंबर {tid} — परिणाम ✅\n\n"
-            f"🏆 विजेता: {winner_name}\n"
-            f"💔 हारने वाला: {loser_name}\n"
-            f"💰 इनाम: ₹{t['prize']}"
-        )
-        await q.edit_message_text(res_text, parse_mode="Markdown")
-        await dm(context, winner_id, f"🎉 बधाई हो! आप टेबल नंबर {tid} जीत गए हैं।\nइनाम: ₹{t['prize']}\nनया बैलेंस: ₹{nb}")
-
-       await update_pin(context, update.effective_chat.id)
-  def main():
-    if not BOT_TOKEN:
-        logging.error("BOT_TOKEN missing!")
-        return
-
-    Thread(target=run_web, daemon=True).start()
-
-    application = Application.builder().token(BOT_TOKEN).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("bal", bal_cmd))
-    application.add_handler(CommandHandler("add", add_cmd))
-    application.add_handler(CommandHandler("minus", minus_cmd))
-    application.add_handler(CommandHandler("new", new_cmd))
-    application.add_handler(CallbackQueryHandler(btn_handler))
-
-    logging.info("Bot started successfully...")
-    application.run_polling(drop_pending_updates=True)
-
-
-main()  
