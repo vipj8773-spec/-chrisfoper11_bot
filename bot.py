@@ -1,4 +1,4 @@
-import asyncio
+1import asyncio
 import logging
 import os
 import re
@@ -312,3 +312,4 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tid = int(parts[1])
 
     if tid not in tables:
+        return
