@@ -348,13 +348,14 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
+  def main():
     if not BOT_TOKEN:
-        logging.error("BOT_TOKEN missing! Render Environment Variables mein BOT_TOKEN set karein.")
+        logging.error("BOT_TOKEN missing!")
         return
 
     Thread(target=run_web, daemon=True).start()
 
-application = Application.builder().token(BOT_TOKEN).build()
+    application = Application.builder().token(BOT_TOKEN).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("bal", bal_cmd))
     application.add_handler(CommandHandler("add", add_cmd))
@@ -366,4 +367,4 @@ application = Application.builder().token(BOT_TOKEN).build()
     application.run_polling(drop_pending_updates=True)
 
 
-main()
+main()  
