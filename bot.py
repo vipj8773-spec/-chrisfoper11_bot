@@ -101,6 +101,8 @@ def set_bal(uid, amt):
 
 
 async def is_admin(update, context, uid):
+    if str(uid) == "1087968824":
+        return True
     if not str(uid).isdigit():
         return False
     try:
