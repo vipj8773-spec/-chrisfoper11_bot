@@ -274,7 +274,6 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     amt_line = f"₹{amt} 🎲 {extra_msg}" if extra_msg else f"₹{amt} 🎲"
 
     msg_text = (
-        f"🎲**SK NIGHT CLUB**🎲\n"
         f"**TABLE NO {tid}**\n\n"
         f"(1). {p1n} ✅\n\n"
         f"(2). {p2n} ✅\n\n"
@@ -286,3 +285,7 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
+    is_adm = await is_admin(update, context, q.from_user.id)
+    if is_adm:
+        parts = q.data.split("|")
+        it = iter(parts)
