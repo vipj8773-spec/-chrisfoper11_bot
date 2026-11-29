@@ -283,4 +283,42 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     is_adm = await is_admin(update, context, q.from_user.id)
-    if not is_adm:
+    if is_adm:
+        parts = q.data.split("|")
+        it = iter(parts)
+        act = next(it, "")
+        tid = int(next(it, "0"))
+        wid = next(it, "")
+        if tid in tables:
+            t = tables.pop(tid)
+            if act == "w":
+                wn = t["p1n"] if wid == t["p1"] else t["p2n"]
+                lid = t["p2"] if wid == t["p1"] else t["p1"]
+                nb = set_bal(wid, t["prize"])
+                await q.answer(f"✅ {wn} विजेता!")
+                await q.edit_message_text(f"🏆 **परिणाम (Table #{tid})**\n\n🎉 विजेता: {wn}\n💰 इनाम: **{t['prize']}** ({t['amt']} + {t['profit']} Win)\n💳 नया बैलेंस: **{nb}**", parse_mode="Markdown")
+                await dm(context, wid, f"🎉 बधाई हो! आप **Table #{tid}** जीत गए!\n💰 आपके खाते में **{t['prize']}** ({t['amt']} + {t['profit']} Win) जोड़े गए।\n💳 नया बैलेंस: **{nb}**")
+                await dm(context, lid, f"😔 आप **Table #{tid}** हार गए।\n💳 वर्तमान बैलेंस: **{get_bal(lid)}**")
+            else:
+                b1 = set_bal(t["p1"], t["amt"])
+                b2 = set_bal(t["p2"], t["amt"])
+                await q.answer("❌ मैच कैंसिल!")
+                await q.edit_message_text(f"❌ **मैच कैंसिल (Table #{tid})**\n\n1️⃣ {t['p1n']} और 2️⃣ {t['p2n']} के **{t['amt']}** वापस कर दिए गए।", parse_mode="Markdown")
+                await dm(context, t["p1"], f"❌ **Table #{tid}** कैंसिल हो गई। आपके **{t['amt']}** वापस कर दिए गए हैं।\n💳 नया बैलेंस: **{b1}**")
+                await dm(context, t["p2"], f"❌ **Table #{tid}** कैंसिल हो गई। आपके **{t['amt']}** वापस कर दिए गए हैं।\n💳 नया बैलेंस: **{b2}**")
+            await update_pin(context, q.message.chat_id)
+        else:
+            await q.answer("⚠️ यह मैच पहले ही पूरा हो चुका है।", show_alert=True)
+    else:
+        await q.answer("❌ सिर्फ एडमिन के लिए!", show_alert=True)
+
+if __name__ == "__main__":
+    Thread(target=run_web, daemon=True).start()
+    bot_app = Application.builder().token(BOT_TOKEN).build()
+    bot_app.add_handler(CommandHandler("start", start))
+    bot_app.add_handler(CommandHandler("bal", bal_cmd))
+    bot_app.add_handler(CommandHandler("add", add_cmd))
+    bot_app.add_handler(CommandHandler("minus", minus_cmd))
+    bot_app.add_handler(CommandHandler("new", new_cmd))
+    bot_app.add_handler(CallbackQueryHandler(btn_handler))
+    bot_app.run_polling(drop_pending_updates=True)
