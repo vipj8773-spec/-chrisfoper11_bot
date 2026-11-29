@@ -344,7 +344,7 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(res_text, parse_mode="Markdown")
         await dm(context, winner_id, f"🎉 बधाई हो! आप टेबल नंबर {tid} जीत गए हैं।\nइनाम: ₹{t['prize']}\nनया बैलेंस: ₹{nb}")
 
-    await update_pin(context, update.effective_chat.id)
+       await update_pin(context, update.effective_chat.id)
   def main():
     if not BOT_TOKEN:
         logging.error("BOT_TOKEN missing!")
