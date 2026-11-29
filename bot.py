@@ -45,9 +45,10 @@ async def del_msg(msg, sec=2):
 def get_user(uname):
     u = uname.lstrip("@").lower()
     cur.execute("SELECT uid, bal FROM users WHERE uname=?", (u,))
-    r = cur.fetchone()
-    if r:
-        return r[0], f"@{u}", r[1]
+    row = cur.fetchone()
+    if row:
+        found_uid, found_bal = row
+        return found_uid, f"@{u}", found_bal
     uid = f"u_{u}"
     cur.execute("INSERT INTO users VALUES (?, ?, 0)", (uid, u))
     conn.commit()
@@ -68,10 +69,11 @@ def save_tg_user(user):
     u = user.username.lower() if user.username else None
     if u:
         cur.execute("SELECT uid, bal FROM users WHERE uname=? AND uid!=?", (u, uid))
-        old = cur.fetchone()
-        if old:
-            cur.execute("DELETE FROM users WHERE uid=?", (old[0],))
-            cur.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", (uid, u, old[1]))
+        old_row = cur.fetchone()
+        if old_row:
+            old_uid, old_bal = old_row
+            cur.execute("DELETE FROM users WHERE uid=?", (old_uid,))
+            cur.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", (uid, u, old_bal))
             conn.commit()
             return
     cur.execute("SELECT bal FROM users WHERE uid=?", (uid,))
@@ -84,8 +86,11 @@ def save_tg_user(user):
 
 def get_bal(uid):
     cur.execute("SELECT bal FROM users WHERE uid=?", (str(uid),))
-    r = cur.fetchone()
-    return r[0] if r else 0
+    row = cur.fetchone()
+    if row:
+        (val,) = row
+        return val
+    return 0
 
 
 def set_bal(uid, amt):
@@ -131,11 +136,12 @@ async def update_pin(context, cid):
             txt += f"• {name} : ₹{b}\n"
 
     cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
-    p = cur.fetchone()
+    pin_row = cur.fetchone()
 
-    if p:
+    if pin_row:
+        (mid_val,) = pin_row
         try:
-            await context.bot.edit_message_text(txt, chat_id=cid, message_id=p[0], parse_mode="Markdown")
+            await context.bot.edit_message_text(txt, chat_id=cid, message_id=mid_val, parse_mode="Markdown")
             return
         except Exception:
             pass
@@ -162,7 +168,7 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
-    first_arg = args[0] if args else ""
+    first_arg = next(iter(args), "")
     if first_arg.startswith("@"):
         _, disp, b = get_user(first_arg)
         await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="Markdown")
@@ -307,6 +313,3 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb))
-    await dm(context, p1, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
-    await dm(context, p2, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
-    await update_pin(context, update.effective_chat.id)
