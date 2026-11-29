@@ -379,13 +379,15 @@ async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update_pin(context, update.effective_chat.id)
 
 
-if __name__ == "__main__":
+  if __name__ == "__main__":
     Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000))), daemon=True).start()
     application = Application.builder().token(os.environ.get("BOT_TOKEN", "").strip()).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("bal", bal_cmd))
     application.add_handler(CommandHandler("new", new_cmd))
     application.add_handler(CommandHandler("add", add_cmd))
     application.add_handler(CommandHandler("minus", minus_cmd))
+    application.add_handler(CommandHandler("cut", minus_cmd))
     application.add_handler(CallbackQueryHandler(btn_handler))
     application.run_polling()
-  
         
