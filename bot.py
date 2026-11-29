@@ -132,8 +132,8 @@ async def update_pin(context, cid):
 
     cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
     p = cur.fetchone()  
-    𝆺𝅥⃝❤️‍🔥 ⃪ͥ͢ ᷟ•× 𝐑iya°‌🥀✘ᴅ:
-if p:
+    
+    if p:
         try:
             await context.bot.edit_message_text(txt, chat_id=cid, message_id=p, parse_mode="Markdown")
             return
