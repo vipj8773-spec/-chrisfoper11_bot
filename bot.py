@@ -213,11 +213,23 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global t_count
     if not update.message or update.effective_chat.type == "private":
         return
+    if not await is_admin(update, context):
+        return
     save_tg_user(update.effective_user)
     asyncio.create_task(del_msg(update.message, 2))
 
     raw_text = update.message.text
     body = re.sub(r"^/new(?:@\w+)?\b", "", raw_text, flags=re.IGNORECASE).strip()
+
+    m_tid = re.match(r"^(\d+)\b", body)
+    if m_tid:
+        tid = int(m_tid.group(1))
+        body = body[m_tid.end():].strip()
+        if tid > t_count:
+            t_count = tid
+    else:
+        t_count += 1
+        tid = t_count
 
     mentions = re.findall(r"@[A-Za-z0-9_]+", body)
     plist = []
@@ -225,98 +237,155 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for m_user in mentions:
         uid, disp, _ = get_user(m_user)
         if await is_admin(update, context, uid):
-            err = await update.message.reply_text("❌ एडमिन का मैच नहीं लगेगा!")
-            asyncio.create_task(del_msg(err, 3))
+            err = await update.message.reply_text("❌ एडमिन की टेबल नहीं लग सकती।")
+            asyncio.create_task(del_msg(err, 5))
             return
         if uid not in seen:
             seen.add(uid)
             plist.append((uid, disp))
 
     if len(plist) < 2:
-        err = await update.message.reply_text("❌ कृपया 2 खिलाड़ी और रकम लिखें! (जैसे: /new @user1 @user2 200 500++ no iphone)")
-        asyncio.create_task(del_msg(err, 4))
+        err = await update.message.reply_text("❌ सही फॉर्मेट: /new 15 @Player1 @Player2 100 full")
+        asyncio.create_task(del_msg(err, 5))
         return
 
     clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
-    clean_body = re.sub(r"(?i)\bplayer\s*\d*\s*:?", "", clean_body)
-    clean_body = re.sub(r"(?i)\bamount\s*:?", "", clean_body)
+    clean_body = re.sub(r"(?i)\bplayer\s*\d*\b", "", clean_body)
+    clean_body = re.sub(r"(?i)\bamount\b", "", clean_body)
 
-    lines = [" ".join(line.split()) for line in clean_body.splitlines() if line.strip()]
+    lines = [" ".join(line.split()) for line in clean_body.splitlines()]
     note_text = " ".join(lines).strip()
 
     m_amt = re.search(r"(\d+)", note_text)
     if not m_amt or int(m_amt.group(1)) <= 0:
-        err = await update.message.reply_text("❌ कृपया सही रकम लिखें!")
-        asyncio.create_task(del_msg(err, 3))
+        err = await update.message.reply_text("❌ अमाउंट सही लिखें (जैसे 100 full)")
+        asyncio.create_task(del_msg(err, 5))
         return
 
     amt = int(m_amt.group(1))
     extra_msg = note_text[m_amt.end():].strip()
 
-    p1, p1n = plist[0]
-    p2, p2n = plist[1]
+    p1, p1n = plist.pop(0)
+    p2, p2n = plist.pop(0)
 
     if get_bal(p1) < amt or get_bal(p2) < amt:
-        err = await update.message.reply_text("❌ खिलाड़ी का बैलेंस कम है!")
-        asyncio.create_task(del_msg(err, 3))
+        err = await update.message.reply_text("❌ खिलाड़ी के पास पर्याप्त बैलेंस नहीं है।")
+        asyncio.create_task(del_msg(err, 5))
         return
 
     set_bal(p1, -amt)
     set_bal(p2, -amt)
-    tid = t_count
-    t_count += 1
 
     win_profit = int(amt * 0.90)
     total_prize = amt + win_profit
 
     tables[tid] = {
         "p1": p1,
-        "p1n": p1n,
         "p2": p2,
+        "p1n": p1n,
         "p2n": p2n,
         "amt": amt,
         "prize": total_prize,
         "profit": win_profit,
+        "extra": extra_msg,
     }
 
     kb = [
         [
-            InlineKeyboardButton("🏆 P1 जीता", callback_data=f"w|{tid}|{p1}"),
-            InlineKeyboardButton("🏆 P2 जीता", callback_data=f"w|{tid}|{p2}"),
+            InlineKeyboardButton("🏆 P1 W", callback_data=f"p1|{tid}"),
+            InlineKeyboardButton("🏆 P2 W", callback_data=f"p2|{tid}"),
         ],
-        [InlineKeyboardButton("❌ रद्द करें (CANCEL)", callback_data=f"c|{tid}")],
+        [InlineKeyboardButton("❌ CANCEL", callback_data=f"cancel|{tid}")],
     ]
 
-    amt_line = f"₹{amt} 🎲 {extra_msg}" if extra_msg else f"₹{amt} 🎲"
+    amt_line = f"₹{amt} 🎲 {extra_msg}".strip()
 
     msg_text = (
-        f"टेबल नंबर {tid}\n\n"
+        f"TABLE NO {tid}\n\n"
         f"(1). {p1n}\n\n"
         f"(2). {p2n}\n\n"
         f"{amt_line}"
     )
 
-    await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+    await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb))
+    await dm(context, p1, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
+    await dm(context, p2, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
     await update_pin(context, update.effective_chat.id)
 
 
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    if not await is_admin(update, context, q.from_user.id):
-        await q.answer("❌ सिर्फ़ एडमिन ही यह बटन दबा सकते हैं!", show_alert=True)
+    if not await is_admin(update, context):
+        await q.answer("❌ सिर्फ एडमिन ही यह बटन दबा सकता है।", show_alert=True)
         return
 
     await q.answer()
-    parts = q.data.split("|")
-    action = parts[0]
-    tid = int(parts[1])
+    action, tid_str = q.data.split("|", 1)
+    tid = int(tid_str)
 
     if tid not in tables:
         return
+
+    t = tables.pop(tid)
+    p1, p2 = t["p1"], t["p2"]
+    p1n, p2n = t["p1n"], t["p2n"]
+    amt = t["amt"]
+    prize = t["prize"]
+    extra_msg = t.get("extra", "")
+    amt_line = f"₹{amt} 🎲 {extra_msg}".strip()
+
+    if action == "cancel":
+        set_bal(p1, amt)
+        set_bal(p2, amt)
+        cancel_text = (
+            f"TABLE NO {tid} ❌ CANCELLED\n\n"
+            f"(1). {p1n}\n\n"
+            f"(2). {p2n}\n\n"
+            f"{amt_line}\n"
+            f"💰 दोनों खिलाड़ियों का ₹{amt} वापस कर दिया गया।"
+        )
+        await q.edit_message_text(cancel_text)
+        await dm(context, p1, f"❌ TABLE NO {tid} कैंसिल हो गई। ₹{amt} वापस जुड़ गए हैं।")
+        await dm(context, p2, f"❌ TABLE NO {tid} कैंसिल हो गई। ₹{amt} वापस जुड़ गए हैं।")
+        await update_pin(context, update.effective_chat.id)
+        return
+
+    if action == "p1":
+        win_id, win_name = p1, p1n
+        p1_label = f"{p1n} ✅"
+        p2_label = p2n
+    else:
+        win_id, win_name = p2, p2n
+        p1_label = p1n
+        p2_label = f"{p2n} ✅"
+
+    new_bal = set_bal(win_id, prize)
+
+    win_text = (
+        f"TABLE NO {tid}\n\n"
+        f"(1). {p1_label}\n\n"
+        f"(2). {p2_label}\n\n"
+        f"{amt_line}\n\n"
+        f"🏆 विजेता: {win_name} ✅\n"
+        f"💰 इनाम: ₹{prize} | नया बैलेंस: ₹{new_bal}"
+    )
+
+    await q.edit_message_text(win_text)
+    await dm(
+        context,
+        win_id,
+        f"🎉 बधाई हो! आप TABLE NO {tid} जीत गए ✅\n💰 इनाम: ₹{prize}\n💳 नया बैलेंस: ₹{new_bal}",
+    )
+    await update_pin(context, update.effective_chat.id)
+
+
 if __name__ == "__main__":
     Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000))), daemon=True).start()
     application = Application.builder().token(os.environ.get("BOT_TOKEN", "").strip()).build()
-    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("new", new_cmd))
+    application.add_handler(CommandHandler("add", add_cmd))
+    application.add_handler(CommandHandler("minus", minus_cmd))
     application.add_handler(CallbackQueryHandler(btn_handler))
-    application.run_polling()  
+    application.run_polling()
+  
         
