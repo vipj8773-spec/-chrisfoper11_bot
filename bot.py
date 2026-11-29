@@ -9,7 +9,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.environ.get("BOT_TOKEN") or "YAHAN_APNA_TOKEN_DALEIN"
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
 app = Flask(__name__)
 
 @app.route("/")
@@ -41,7 +41,8 @@ def get_user(uname):
     cur.execute("SELECT uid, bal FROM users WHERE uname=?", (u,))
     r = cur.fetchone()
     if r:
-        return r[0], f"@{u}", r[1]
+        uid_v, bal_v = r
+        return uid_v, f"@{u}", bal_v
     uid = f"u_{u}"
     cur.execute("INSERT INTO users VALUES (?, ?, 0)", (uid, u))
     conn.commit()
@@ -77,7 +78,10 @@ def save_tg_user(user):
 def get_bal(uid):
     cur.execute("SELECT bal FROM users WHERE uid=?", (str(uid),))
     r = cur.fetchone()
-    return r[0] if r else 0
+    if r:
+        (b_v,) = r
+        return b_v
+    return 0
 
 def set_bal(uid, amt):
     nb = max(0, get_bal(uid) + amt)
@@ -121,8 +125,9 @@ async def update_pin(context, cid):
     cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
     p = cur.fetchone()
     if p:
+        (mid_v,) = p
         try:
-            await context.bot.edit_message_text(txt, chat_id=cid, message_id=p[0], parse_mode="Markdown")
+            await context.bot.edit_message_text(txt, chat_id=cid, message_id=mid_v, parse_mode="Markdown")
             return
         except Exception:
             pass
@@ -147,8 +152,9 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != "private":
         asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
-    if args and args[0].startswith("@"):
-        _, disp, b = get_user(args[0])
+    first_arg = next(iter(args), "")
+    if first_arg.startswith("@"):
+        _, disp, b = get_user(first_arg)
         await update.message.reply_text(f"👤 {disp} का बैलेंस: **{b}**", parse_mode="Markdown")
     elif update.message.reply_to_message:
         _, disp, b = get_user_by_tg(update.message.reply_to_message.from_user)
@@ -236,8 +242,9 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.create_task(del_msg(err, 3))
         return
 
-    p1, p1n = plist[0]
-    p2, p2n = plist[1]
+    it = iter(plist)
+    p1, p1n = next(it)
+    p2, p2n = next(it)
 
     if get_bal(p1) < amt or get_bal(p2) < amt:
         err = await update.message.reply_text("❌ प्लेयर का बैलेंस कम है!")
@@ -276,9 +283,3 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     if not await is_admin(update, context, q.from_user.id):
-        await q.answer("❌ सिर्फ एडमिन के लिए!", show_alert=True)
-        return
-
-    parts = q.data.split("|")
-    act = parts[0]
-    tid = int(parts[1])
