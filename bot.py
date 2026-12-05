@@ -1,9 +1,11 @@
 import asyncio
+import html
 import logging
 import os
 import re
 import sqlite3
 import time
+from datetime import datetime, timedelta, timezone
 from threading import Thread
 from flask import Flask
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -28,11 +30,51 @@ def run_web():
 conn = sqlite3.connect("ludo.db", check_same_thread=False)
 cur = conn.cursor()
 cur.execute("CREATE TABLE IF NOT EXISTS users (uid TEXT PRIMARY KEY, uname TEXT, bal INTEGER DEFAULT 0)")
-cur.execute("CREATE TABLE IF NOT EXISTS pins (cid TEXT PRIMARY KEY, mid INTEGER)")
+cur.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
 conn.commit()
 
+# भारतीय समय (IST = UTC + 5:30)
+IST = timezone(timedelta(hours=5, minutes=30))
+
 tables = {}
-t_count = 1
+t_count = 0
+daily_commission = 0
+
+
+def get_meta(key, default="0"):
+    cur.execute("SELECT v FROM meta WHERE k=?", (key,))
+    row = cur.fetchone()
+    return row[0] if row else default
+
+
+def set_meta(key, val):
+    cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, str(val)))
+    conn.commit()
+
+
+def get_cycle_date():
+    """सुबह 7:00 बजे के आधार पर आज की तारीख निकालता है"""
+    now_ist = datetime.now(IST)
+    adjusted = now_ist - timedelta(hours=7)
+    return adjusted.strftime("%Y-%m-%d")
+
+
+def check_and_reset_daily():
+    """24 घंटे में (सुबह 7:00 बजे) टेबल नंबर और कमीशन रीसेट करता है"""
+    global t_count, daily_commission
+    today_cycle = get_cycle_date()
+    last_date = get_meta("last_reset_date", "")
+
+    if last_date != today_cycle:
+        t_count = 0
+        daily_commission = 0
+        set_meta("last_reset_date", today_cycle)
+        set_meta("t_count", 0)
+        set_meta("daily_commission", 0)
+        logging.info(f"सुबह 7:00 बजे नया चक्र शुरू ({today_cycle}) - टेबल नंबर 1 से शुरू होगा।")
+    else:
+        t_count = int(get_meta("t_count", "0"))
+        daily_commission = int(get_meta("daily_commission", "0"))
 
 
 async def del_msg(msg, sec=2):
@@ -59,7 +101,11 @@ def get_user(uname):
 def get_user_by_tg(user):
     uid = str(user.id)
     save_tg_user(user)
-    disp = f"@{user.username}" if user.username else f"[{user.first_name}](tg://user?id={uid})"
+    if user.username:
+        disp = f"@{user.username}"
+    else:
+        safe_name = html.escape(user.first_name or "Player")
+        disp = f'<a href="tg://user?id={uid}">{safe_name}</a>'
     return uid, disp, get_bal(uid)
 
 
@@ -94,6 +140,12 @@ def get_bal(uid):
     return 0
 
 
+def get_total_users_bal():
+    cur.execute("SELECT SUM(bal) FROM users WHERE bal > 0")
+    row = cur.fetchone()
+    return row[0] if row and row[0] else 0
+
+
 def set_bal(uid, amt):
     nb = max(0, get_bal(uid) + amt)
     cur.execute("UPDATE users SET bal=? WHERE uid=?", (nb, str(uid)))
@@ -106,6 +158,8 @@ async def is_admin(update, context, uid):
         return True
     if not str(uid).isdigit():
         return False
+    if update.effective_chat.type == "private":
+        return False
     try:
         m = await context.bot.get_chat_member(update.effective_chat.id, int(uid))
         return m.status in ("administrator", "creator")
@@ -116,70 +170,86 @@ async def is_admin(update, context, uid):
 async def dm(context, uid, text):
     if str(uid).isdigit():
         try:
-            await context.bot.send_message(int(uid), text, parse_mode="Markdown")
+            await context.bot.send_message(int(uid), text, parse_mode="HTML")
         except Exception:
             pass
 
 
-async def update_pin(context, cid):
+# सिर्फ /pin कमांड चलाने पर ही बैलेंस पिन करेगा और कुछ नहीं करेगा
+async def pin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or update.effective_chat.type == "private":
+        return
+    if not await is_admin(update, context, update.effective_user.id):
+        return
+
+    asyncio.create_task(del_msg(update.message, 2))
+    cid = update.effective_chat.id
+
     cur.execute("SELECT uname, uid, bal FROM users WHERE bal > 0 ORDER BY bal DESC")
     rows = cur.fetchall()
-    txt = "📌 लाइव बैलेंस और टेबल\n━━━━━━━━━━━━━━\n"
-    if tables:
-        txt += "🎮 चालू टेबल:\n"
-        for k, v in tables.items():
-            txt += f"• टेबल नंबर {k} : {v['p1n']} बनाम {v['p2n']} (₹{v['amt']})\n"
-        txt += "━━━━━━━━━━━━━━\n"
-    txt += "💰 बैलेंस लिस्ट:\n"
+
+    txt = "💰 <b>बैलेंस लिस्ट:</b>\n━━━━━━━━━━━━━━\n"
     if not rows:
-        txt += "_अभी कोई बैलेंस नहीं है_\n"
+        txt += "<i>अभी कोई बैलेंस नहीं है</i>\n"
     else:
         for u, uid, b in rows:
-            name = f"@{u}" if u else f"[खिलाड़ी](tg://user?id={uid})"
+            name = f"@{html.escape(u)}" if u else f'<a href="tg://user?id={uid}">खिलाड़ी</a>'
             txt += f"• {name} : ₹{b}\n"
 
-    cur.execute("SELECT mid FROM pins WHERE cid=?", (str(cid),))
-    pin_row = cur.fetchone()
-
-    if pin_row:
-        (mid_val,) = pin_row
-        try:
-            await context.bot.edit_message_text(txt, chat_id=cid, message_id=mid_val, parse_mode="Markdown")
-            return
-        except Exception:
-            pass
     try:
-        m = await context.bot.send_message(cid, txt, parse_mode="Markdown")
-        cur.execute("INSERT OR REPLACE INTO pins VALUES (?, ?)", (str(cid), m.message_id))
-        conn.commit()
+        m = await context.bot.send_message(cid, txt, parse_mode="HTML")
         await context.bot.pin_chat_message(cid, m.message_id, disable_notification=True)
-    except Exception:
-        pass
+    except Exception as e:
+        logging.error(f"Pin Error: {e}")
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
-    if update.effective_chat.type != "private":
-        asyncio.create_task(del_msg(update.message, 2))
-    await update.message.reply_text(f"💰 आपका बैलेंस: ₹{get_bal(u.id)}", parse_mode="Markdown")
+    check_and_reset_daily()
+
+    # पर्सनल चैट (DM) में सभी को यही हिसाब दिखाएगा
+    if update.effective_chat.type == "private":
+        total_bal = get_total_users_bal()
+        msg = (
+            f"Balance = ₹{total_bal}\n\n"
+            f"Table nomber = {t_count}\n\n"
+            f"Kamishan = ₹{daily_commission}"
+        )
+        await update.message.reply_text(msg)
+        return
+
+    asyncio.create_task(del_msg(update.message, 2))
+    await update.message.reply_text(f"💰 आपका बैलेंस: ₹{get_bal(u.id)}", parse_mode="HTML")
 
 
 async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     save_tg_user(u)
-    if update.effective_chat.type != "private":
-        asyncio.create_task(del_msg(update.message, 2))
+    check_and_reset_daily()
+
+    # पर्सनल चैट (DM) में सभी को यही हिसाब दिखाएगा
+    if update.effective_chat.type == "private":
+        total_bal = get_total_users_bal()
+        msg = (
+            f"Balance = ₹{total_bal}\n\n"
+            f"Table nomber = {t_count}\n\n"
+            f"Kamishan = ₹{daily_commission}"
+        )
+        await update.message.reply_text(msg)
+        return
+
+    asyncio.create_task(del_msg(update.message, 2))
     args = context.args or []
     first_arg = next(iter(args), "")
     if first_arg.startswith("@"):
         _, disp, b = get_user(first_arg)
-        await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="Markdown")
+        await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="HTML")
     elif update.message.reply_to_message:
         _, disp, b = get_user_by_tg(update.message.reply_to_message.from_user)
-        await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="Markdown")
+        await update.message.reply_text(f"👤 {disp} का बैलेंस: ₹{b}", parse_mode="HTML")
     else:
-        await update.message.reply_text(f"💰 आपका बैलेंस: ₹{get_bal(u.id)}", parse_mode="Markdown")
+        await update.message.reply_text(f"💰 आपका बैलेंस: ₹{get_bal(u.id)}", parse_mode="HTML")
 
 
 async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
@@ -204,9 +274,8 @@ async def add_minus(update: Update, context: ContextTypes.DEFAULT_TYPE, sign):
 
     nb = set_bal(uid, amt_arg * sign)
     word = "जोड़े गए" if sign > 0 else "काटे गए"
-    await update.message.reply_text(f"✅ {disp} : ₹{amt_arg} {word} (नया बैलेंस: ₹{nb})", parse_mode="Markdown")
+    await update.message.reply_text(f"✅ {disp} : ₹{amt_arg} {word} (नया बैलेंस: ₹{nb})", parse_mode="HTML")
     await dm(context, uid, f"💰 आपके खाते में ₹{amt_arg} {word}।\nनया बैलेंस: ₹{nb}")
-    await update_pin(context, update.effective_chat.id)
 
 
 async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -226,6 +295,9 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_tg_user(update.effective_user)
     asyncio.create_task(del_msg(update.message, 2))
 
+    # हर नई टेबल पर चेक करें कि 24 घंटे (सुबह 7 बजे) पूरे हुए या नहीं
+    check_and_reset_daily()
+
     raw_text = update.message.text
     body = re.sub(r"^/(?:new|table)(?:@\w+)?\b", "", raw_text, flags=re.IGNORECASE).strip()
 
@@ -239,164 +311,11 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         t_count += 1
         tid = t_count
 
+    set_meta("t_count", t_count)
+
     mentions = re.findall(r"@[A-Za-z0-9_]+", body)
     plist = []
     seen = set()
     for m_user in mentions:
         uid, disp, _ = get_user(m_user)
         if await is_admin(update, context, uid):
-            err = await update.message.reply_text("❌ एडमिन की टेबल नहीं लग सकती।")
-            asyncio.create_task(del_msg(err, 5))
-            return
-        if uid not in seen:
-            seen.add(uid)
-            plist.append((uid, disp))
-
-    if len(plist) < 2:
-        err = await update.message.reply_text("❌ सही फॉर्मेट: /new 15 @Player1 @Player2 100 full")
-        asyncio.create_task(del_msg(err, 5))
-        return
-
-    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
-    clean_body = re.sub(r"(?i)\bplayer\s*\d*\b", "", clean_body)
-    clean_body = re.sub(r"(?i)\bamount\b", "", clean_body)
-
-    lines = [" ".join(line.split()) for line in clean_body.splitlines()]
-    note_text = " ".join(lines).strip()
-
-    m_amt = re.search(r"(\d+)", note_text)
-    if not m_amt or int(m_amt.group(1)) <= 0:
-        err = await update.message.reply_text("❌ अमाउंट सही लिखें (जैसे 100 full)")
-        asyncio.create_task(del_msg(err, 5))
-        return
-
-    amt = int(m_amt.group(1))
-    extra_msg = note_text[m_amt.end():].strip()
-
-    p1, p1n = plist.pop(0)
-    p2, p2n = plist.pop(0)
-
-    if get_bal(p1) < amt or get_bal(p2) < amt:
-        err = await update.message.reply_text("❌ खिलाड़ी के पास पर्याप्त बैलेंस नहीं है।")
-        asyncio.create_task(del_msg(err, 5))
-        return
-
-    set_bal(p1, -amt)
-    set_bal(p2, -amt)
-
-    win_profit = int(amt * 0.90)
-    total_prize = amt + win_profit
-
-    tables[tid] = {
-        "p1": p1,
-        "p2": p2,
-        "p1n": p1n,
-        "p2n": p2n,
-        "amt": amt,
-        "prize": total_prize,
-        "profit": win_profit,
-        "extra": extra_msg,
-    }
-
-    kb = [
-        [
-            InlineKeyboardButton("🏆 P1 W", callback_data=f"p1|{tid}"),
-            InlineKeyboardButton("🏆 P2 W", callback_data=f"p2|{tid}"),
-        ],
-        [InlineKeyboardButton("❌ CANCEL", callback_data=f"cancel|{tid}")],
-    ]
-
-    amt_line = f"₹{amt} 🎲 {extra_msg}".strip()
-
-    msg_text = (
-        f"TABLE NO {tid}\n\n"
-        f"(1). {p1n}\n\n"
-        f"(2). {p2n}\n\n"
-        f"{amt_line}"
-    )
-
-    await update.message.reply_text(msg_text, reply_markup=InlineKeyboardMarkup(kb))
-    await dm(context, p1, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
-    await dm(context, p2, f"🎲 नई टेबल लगी है:\n\n{msg_text}")
-    await update_pin(context, update.effective_chat.id)
-
-
-async def btn_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    if not await is_admin(update, context, q.from_user.id):
-        await q.answer("❌ सिर्फ एडमिन ही यह बटन दबा सकता है।", show_alert=True)
-        return
-
-    await q.answer()
-    action, tid_str = q.data.split("|", 1)
-    tid = int(tid_str)
-
-    if tid not in tables:
-        return
-
-    t = tables.pop(tid)
-    p1, p2 = t["p1"], t["p2"]
-    p1n, p2n = t["p1n"], t["p2n"]
-    amt = t["amt"]
-    prize = t["prize"]
-    extra_msg = t.get("extra", "")
-    amt_line = f"₹{amt} 🎲 {extra_msg}".strip()
-
-    if action == "cancel":
-        set_bal(p1, amt)
-        set_bal(p2, amt)
-        cancel_text = (
-            f"TABLE NO {tid} ❌ CANCELLED\n\n"
-            f"(1). {p1n}\n\n"
-            f"(2). {p2n}\n\n"
-            f"{amt_line}\n"
-            f"💰 दोनों खिलाड़ियों का ₹{amt} वापस कर दिया गया।"
-        )
-        await q.edit_message_text(cancel_text)
-        await dm(context, p1, f"❌ TABLE NO {tid} कैंसिल हो गई। ₹{amt} वापस जुड़ गए हैं।")
-        await dm(context, p2, f"❌ TABLE NO {tid} कैंसिल हो गई। ₹{amt} वापस जुड़ गए हैं।")
-        await update_pin(context, update.effective_chat.id)
-        return
-
-    if action == "p1":
-        win_id, win_name = p1, p1n
-        p1_label = f"{p1n} ✅"
-        p2_label = p2n
-    else:
-        win_id, win_name = p2, p2n
-        p1_label = p1n
-        p2_label = f"{p2n} ✅"
-
-    new_bal = set_bal(win_id, prize)
-
-    win_text = (
-        f"TABLE NO {tid}\n\n"
-        f"(1). {p1_label}\n\n"
-        f"(2). {p2_label}\n\n"
-        f"{amt_line}\n\n"
-        f"🏆 विजेता: {win_name} ✅\n"
-        f"💰 इनाम: ₹{prize} | नया बैलेंस: ₹{new_bal}"
-    )
-
-    await q.edit_message_text(win_text)
-    await dm(
-        context,
-        win_id,
-        f"🎉 बधाई हो! आप TABLE NO {tid} जीत गए ✅\n💰 इनाम: ₹{prize}\n💳 नया बैलेंस: ₹{new_bal}",
-    )
-    await update_pin(context, update.effective_chat.id)
-
-
-if __name__ == "__main__":
-    print(f"DEBUG_TOKEN_LEN: {len(BOT_TOKEN)}", flush=True)
-    Thread(target=run_web, daemon=True).start()
-    time.sleep(2)
-    application = Application.builder().token(BOT_TOKEN).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("bal", bal_cmd))
-    application.add_handler(CommandHandler(["new", "table"], new_cmd))
-    application.add_handler(CommandHandler("add", add_cmd))
-    application.add_handler(CommandHandler("minus", minus_cmd))
-    application.add_handler(CommandHandler("cut", minus_cmd))
-    application.add_handler(CallbackQueryHandler(btn_handler))
-    application.run_polling(drop_pending_updates=True)
