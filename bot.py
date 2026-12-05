@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Thread
 from flask import Flask
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import Conflict
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 logging.basicConfig(level=logging.INFO)
@@ -24,7 +25,7 @@ def home():
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=port, use_reloader=False)
 
 
 conn = sqlite3.connect("ludo.db", check_same_thread=False)
@@ -321,7 +322,3 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if len(plist) < 2:
         err = await update.message.reply_text("❌ सही फॉर्मेट: /new @Player1 @Player2 100 full")
-        asyncio.create_task(del_msg(err, 5))
-        return
-
-    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
