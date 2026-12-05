@@ -323,3 +323,5 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         err = await update.message.reply_text("❌ सही फॉर्मेट: /new @Player1 @Player2 100 full")
         asyncio.create_task(del_msg(err, 5))
         return
+
+    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
