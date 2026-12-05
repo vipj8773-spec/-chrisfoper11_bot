@@ -1,16 +1,14 @@
 import sqlite3
-from datetime import datetime
-import pytz
+from datetime import datetime, timezone, timedelta
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-BOT_TOKEN = "YOUR_BOT_TOKEN"  # यहाँ @BotFather से मिला टोकन डालें
-SUPPORT_USERNAME = "outlawabod"  # बिना @ के अपना सपोर्ट यूज़रनेम
-IST = pytz.timezone("Asia/Kolkata")
+BOT_TOKEN = "YOUR_BOT_TOKEN"
+SUPPORT_USERNAME = "outlawabod"
+IST = timezone(timedelta(hours=5, minutes=30))
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
-# --- डेटाबेस सेटअप ---
 def init_db():
     conn = sqlite3.connect("club_bot.db")
     c = conn.cursor()
@@ -118,7 +116,6 @@ def get_table_buttons():
     markup.row(InlineKeyboardButton("CANCEL", callback_data="cancel"))
     return markup
 
-# --- पर्सनल चैट प्रोफ़ाइल (/start) ---
 @bot.message_handler(commands=['start'], chat_types=['private'])
 def private_start(message):
     row = get_or_create_user(message.from_user)
@@ -164,7 +161,6 @@ def private_callbacks(call):
             pass
         bot.answer_callback_query(call.id, "अपडेट हो गया!")
 
-# --- बैलेंस जोड़ना (/addbal USER_ID AMOUNT) ---
 @bot.message_handler(commands=['addbal'])
 def admin_add_balance(message):
     if message.chat.type != 'private' and not is_admin(message.chat.id, message.from_user.id):
@@ -189,7 +185,6 @@ def admin_add_balance(message):
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
 
-# --- नया टेबल लगाना (/table) और कमांड मैसेज डिलीट करना ---
 @bot.message_handler(commands=['table'], chat_types=['group', 'supergroup'])
 def create_group_table(message):
     if not is_admin(message.chat.id, message.from_user.id):
@@ -235,13 +230,11 @@ def create_group_table(message):
     conn.commit()
     conn.close()
 
-    # एडमिन का /table कमांड मैसेज तुरंत डिलीट करें
     try:
         bot.delete_message(message.chat.id, message.message_id)
     except Exception:
         pass
 
-# --- रिज़ल्ट अपडेट करने का मुख्य फ़ंक्शन ---
 def finalize_table_result(table_row, winner_side):
     db_id, t_date, table_no, msg_id, chat_id, p1_id, p1_name, p2_id, p2_name, amount, mode, notes, status = table_row
     conn = sqlite3.connect("club_bot.db")
@@ -261,3 +254,10 @@ def finalize_table_result(table_row, winner_side):
     winner_id, winner_name, loser_id, loser_name = (p1_id, p1_name, p2_id, p2_name) if winner_side == "P1" else (p2_id, p2_name, p1_id, p1_name)
 
     c.execute("UPDATE users SET balance = balance + ?, matches = matches + 1, wins = wins + 1 WHERE user_id = ?", (amount, winner_id))
+    c.execute("UPDATE users SET balance = balance - ?, matches = matches + 1, losses = losses + 1 WHERE user_id = ?", (amount, loser_id))
+    c.execute("UPDATE tables SET status = 'COMPLETED' WHERE id = ?", (db_id,))
+    conn.commit()
+    conn.close()
+
+    new_text = build_table_text(table_no, p1_name, p2_name, amount, mode, notes, winner=winner_side)
+    try:
