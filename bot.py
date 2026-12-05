@@ -324,4 +324,121 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.create_task(del_msg(err, 5))
         return
 
-    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
+    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body).strip()
+    amt_match = re.search(r"\d+", clean_body)
+    if not amt_match:
+        return
+    amt = int(amt_match.group(0))
+
+    p1_uid, p1_disp = plist[0]
+    p2_uid, p2_disp = plist[1]
+
+    set_bal(p1_uid, -amt)
+    set_bal(p2_uid, -amt)
+
+    tables[tid] = {
+        "p1_uid": p1_uid,
+        "p1_disp": p1_disp,
+        "p2_uid": p2_uid,
+        "p2_disp": p2_disp,
+        "amt": amt,
+        "status": "open"
+    }
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("#win1", callback_data=f"win1_{tid}"),
+            InlineKeyboardButton("#win2", callback_data=f"win2_{tid}"),
+            InlineKeyboardButton("Cancel ❌", callback_data=f"cancel_{tid}")
+        ]
+    ])
+
+    text = (
+        f"Table No: {tid}\n"
+        f"Player 1: {p1_disp}\n"
+        f"Player 2: {p2_disp}\n"
+        f"Amount: {amt}"
+    )
+
+    sent = await context.bot.send_message(
+        chat_id=update.effective_chat.id,
+        text=text,
+        reply_markup=keyboard,
+        parse_mode="HTML"
+    )
+    try:
+        await context.bot.pin_chat_message(update.effective_chat.id, sent.message_id, disable_notification=True)
+    except Exception:
+        pass
+
+
+async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global daily_commission
+    query = update.callback_query
+    if not await is_admin(update, context, query.from_user.id):
+        await query.answer()
+        return
+
+    action, tid_str = query.data.split("_", 1)
+    tid = int(tid_str)
+
+    if tid not in tables or tables[tid]["status"] != "open":
+        await query.answer()
+        return
+
+    t = tables[tid]
+    amt = t["amt"]
+    p1_disp = t["p1_disp"]
+    p2_disp = t["p2_disp"]
+    header = f"Table No: {tid}"
+
+    if action == "win1":
+        t["status"] = "win1"
+        p1_disp = f"✅ {p1_disp}"
+        comm = int(amt * 0.10)
+        set_bal(t["p1_uid"], (amt * 2) - comm)
+        daily_commission += comm
+        set_meta("daily_commission", daily_commission)
+    elif action == "win2":
+        t["status"] = "win2"
+        p2_disp = f"✅ {p2_disp}"
+        comm = int(amt * 0.10)
+        set_bal(t["p2_uid"], (amt * 2) - comm)
+        daily_commission += comm
+        set_meta("daily_commission", daily_commission)
+    elif action == "cancel":
+        t["status"] = "cancel"
+        header = f"❌ Table No: {tid}"
+        set_bal(t["p1_uid"], amt)
+        set_bal(t["p2_uid"], amt)
+
+    new_text = (
+        f"{header}\n"
+        f"Player 1: {p1_disp}\n"
+        f"Player 2: {p2_disp}\n"
+        f"Amount: {amt}"
+    )
+
+    await query.edit_message_text(text=new_text, parse_mode="HTML")
+    try:
+        await context.bot.unpin_chat_message(query.message.chat.id, query.message.message_id)
+    except Exception:
+        pass
+    await query.answer()
+
+
+def main():
+    Thread(target=run_web, daemon=True).start()
+    application = Application.builder().token(BOT_TOKEN).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("bal", bal_cmd))
+    application.add_handler(CommandHandler("add", add_cmd))
+    application.add_handler(CommandHandler("minus", minus_cmd))
+    application.add_handler(CommandHandler("pin", pin_cmd))
+    application.add_handler(CommandHandler(["new", "table"], new_cmd))
+    application.add_handler(CallbackQueryHandler(button_callback))
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()
