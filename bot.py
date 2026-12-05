@@ -1,263 +1,323 @@
+from datetime import datetime
 import sqlite3
-from datetime import datetime, timezone, timedelta
-import telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-BOT_TOKEN = "YOUR_BOT_TOKEN"
-SUPPORT_USERNAME = "outlawabod"
-IST = timezone(timedelta(hours=5, minutes=30))
+# अपना Bot Token और Admin की Telegram User ID यहाँ डालें
+TOKEN = "YOUR_BOT_TOKEN_HERE"
+ADMIN_IDS = [8792444260]  # यहाँ अपनी और बाकी एडमिन्स की User ID डालें
 
-bot = telebot.TeleBot(BOT_TOKEN)
+# डेटाबेस कनेक्शन
+conn = sqlite3.connect("sk_club_full.db", check_same_thread=False)
+cursor = conn.cursor()
 
-def init_db():
-    conn = sqlite3.connect("club_bot.db")
-    c = conn.cursor()
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            name TEXT,
-            username TEXT,
-            balance INTEGER DEFAULT 0,
-            matches INTEGER DEFAULT 0,
-            wins INTEGER DEFAULT 0,
-            losses INTEGER DEFAULT 0,
-            group_id TEXT DEFAULT 'Not registered'
-        )
-    """)
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS tables (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            table_date TEXT,
-            table_no INTEGER,
-            message_id INTEGER,
-            chat_id INTEGER,
-            p1_id INTEGER,
-            p1_name TEXT,
-            p2_id INTEGER,
-            p2_name TEXT,
-            amount INTEGER,
-            mode TEXT,
-            notes TEXT DEFAULT '',
-            status TEXT DEFAULT 'OPEN'
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def get_today_str():
-    return datetime.now(IST).strftime("%Y-%m-%d")
-
-def get_next_table_no(chat_id):
-    today = get_today_str()
-    conn = sqlite3.connect("club_bot.db")
-    c = conn.cursor()
-    c.execute("SELECT MAX(table_no) FROM tables WHERE chat_id = ? AND table_date = ?", (chat_id, today))
-    max_no = c.fetchone()[0]
-    conn.close()
-    return (max_no + 1) if max_no else 1
-
-def is_admin(chat_id, user_id):
-    try:
-        member = bot.get_chat_member(chat_id, user_id)
-        return member.status in ['administrator', 'creator']
-    except Exception:
-        return False
-
-def get_or_create_user(user, group_id=None):
-    conn = sqlite3.connect("club_bot.db")
-    c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE user_id = ?", (user.id,))
-    row = c.fetchone()
-    uname = f"@{user.username}" if user.username else "None"
-    if not row:
-        gid = str(group_id) if group_id else "Not registered"
-        c.execute(
-            "INSERT INTO users (user_id, name, username, group_id) VALUES (?, ?, ?, ?)",
-            (user.id, user.first_name, uname, gid)
-        )
-        conn.commit()
-        c.execute("SELECT * FROM users WHERE user_id = ?", (user.id,))
-        row = c.fetchone()
-    else:
-        if group_id and row[7] == "Not registered":
-            c.execute("UPDATE users SET group_id = ?, name = ?, username = ? WHERE user_id = ?",
-                      (str(group_id), user.first_name, uname, user.id))
-            conn.commit()
-            c.execute("SELECT * FROM users WHERE user_id = ?", (user.id,))
-            row = c.fetchone()
-    conn.close()
-    return row
-
-def build_table_text(table_no, p1_name, p2_name, amount, mode, notes="", winner=None):
-    p1_display = f"{p1_name} ✅" if winner == "P1" else p1_name
-    p2_display = f"{p2_name} ✅" if winner == "P2" else p2_name
-
-    text = (
-        f"👑<b>SK NIGHT CLUB</b>👑\n"
-        f"<b>TABLE NO {table_no}</b>\n\n"
-        f"(1). {p1_display}\n\n"
-        f"(2). {p2_display}\n\n"
-        f"₹{amount} 🎲 {mode}"
+# यूज़र्स टेबल (Balance, Stats, PIN)
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        user_id INTEGER PRIMARY KEY,
+        username TEXT,
+        first_name TEXT,
+        balance INTEGER DEFAULT 0,
+        matches INTEGER DEFAULT 0,
+        wins INTEGER DEFAULT 0,
+        losses INTEGER DEFAULT 0,
+        pin TEXT DEFAULT 'Not Set'
     )
-    if notes.strip():
-        text += f"\n\n📝 <b>Notes:</b>\n{notes.strip()}"
-    if winner == "CANCEL":
-        text += "\n\n❌ <b>TABLE CANCELLED</b>"
-    return text
+""")
 
-def get_table_buttons():
-    markup = InlineKeyboardMarkup()
-    markup.row(
-        InlineKeyboardButton("🏆 P1 W", callback_data="p1_win"),
-        InlineKeyboardButton("🏆 P2 W", callback_data="p2_win")
+# एक्टिव और पुराने टेबल्स का डेटा
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS tables (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        table_no INTEGER,
+        date_str TEXT,
+        p1_id INTEGER,
+        p1_name TEXT,
+        p2_id INTEGER,
+        p2_name TEXT,
+        amount INTEGER,
+        note TEXT,
+        status TEXT DEFAULT 'ACTIVE',
+        chat_id INTEGER,
+        message_id INTEGER
     )
-    markup.row(InlineKeyboardButton("CANCEL", callback_data="cancel"))
-    return markup
+""")
+conn.commit()
 
-@bot.message_handler(commands=['start'], chat_types=['private'])
-def private_start(message):
-    row = get_or_create_user(message.from_user)
-    user_id, name, username, balance, matches, wins, losses, group_id = row
-    info = (
-        f"🪪 <b>{name}'s INFO</b>\n\n"
-        f"💰 Balance: ₹{balance}\n"
-        f"📊 Stats: {matches} matches | 🏆 {wins} wins | ❌ {losses} losses\n"
-        f"👤 Username: {username}\n"
-        f"🆔 User ID: <code>{user_id}</code>\n"
-        f"👥 Group ID: {group_id}\n"
-        f"🔔 Notifications: Active\n"
-        f"🛡️ Identity tracking: Active"
-    )
-    markup = InlineKeyboardMarkup()
-    markup.row(InlineKeyboardButton("💰 BALANCE", callback_data="check_balance"))
-    markup.row(
-        InlineKeyboardButton("SUPPORT ↗", url=f"https://t.me{SUPPORT_USERNAME}"),
-        InlineKeyboardButton("🔄", callback_data="refresh_info")
-    )
-    bot.send_message(message.chat.id, info, parse_mode="HTML", reply_markup=markup)
 
-@bot.callback_query_handler(func=lambda call: call.data in ["check_balance", "refresh_info"])
-def private_callbacks(call):
-    row = get_or_create_user(call.from_user)
-    if call.data == "check_balance":
-        bot.answer_callback_query(call.id, f"💰 Current Balance: ₹{row[3]}", show_alert=True)
-    elif call.data == "refresh_info":
-        user_id, name, username, balance, matches, wins, losses, group_id = row
-        info = (
-            f"🪪 <b>{name}'s INFO</b>\n\n"
-            f"💰 Balance: ₹{balance}\n"
-            f"📊 Stats: {matches} matches | 🏆 {wins} wins | ❌ {losses} losses\n"
-            f"👤 Username: {username}\n"
-            f"🆔 User ID: <code>{user_id}</code>\n"
-            f"👥 Group ID: {group_id}\n"
-            f"🔔 Notifications: Active\n"
-            f"🛡️ Identity tracking: Active"
-        )
-        try:
-            bot.edit_message_text(info, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=call.message.reply_markup)
-        except Exception:
-            pass
-        bot.answer_callback_query(call.id, "अपडेट हो गया!")
+# यूज़र डेटा प्राप्त करना या नया बनाना
+def get_user_by_id(user_id):
+  cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+  return cursor.fetchone()
 
-@bot.message_handler(commands=['addbal'])
-def admin_add_balance(message):
-    if message.chat.type != 'private' and not is_admin(message.chat.id, message.from_user.id):
-        return
-    parts = message.text.split()
-    if len(parts) != 3:
-        bot.reply_to(message, "सही तरीका: <code>/addbal USER_ID AMOUNT</code>", parse_mode="HTML")
-        return
-    try:
-        target_id = int(parts[1])
-        amount = int(parts[2])
-        conn = sqlite3.connect("club_bot.db")
-        c = conn.cursor()
-        c.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, target_id))
-        conn.commit()
-        c.execute("SELECT balance FROM users WHERE user_id = ?", (target_id,))
-        res = c.fetchone()
-        conn.close()
-        if res:
-            bot.reply_to(message, f"✅ <code>{target_id}</code> का नया बैलेंस: ₹{res[0]}", parse_mode="HTML")
-            bot.send_message(target_id, f"💰 <b>बैलेंस अपडेट:</b> ₹{amount}\nनया बैलेंस: ₹{res[0]}", parse_mode="HTML")
-    except Exception as e:
-        bot.reply_to(message, f"Error: {e}")
 
-@bot.message_handler(commands=['table'], chat_types=['group', 'supergroup'])
-def create_group_table(message):
-    if not is_admin(message.chat.id, message.from_user.id):
-        return
+def get_user_by_username(username):
+  clean_user = username.replace("@", "").lower()
+  cursor.execute(
+      "SELECT * FROM users WHERE LOWER(username) = ?", (clean_user,)
+  )
+  return cursor.fetchone()
 
-    if not message.reply_to_message:
-        bot.reply_to(message, "Player 1 के मैसेज पर रिप्लाई करके लिखें:\n<code>/table PLAYER2_ID AMOUNT MODE</code>", parse_mode="HTML")
-        return
 
-    parts = message.text.split(maxsplit=3)
-    if len(parts) < 3:
-        return
-
-    p1_user = message.reply_to_message.from_user
-    get_or_create_user(p1_user, message.chat.id)
-    p1_id = p1_user.id
-    p1_name = p1_user.first_name.upper()
-
-    try:
-        p2_id = int(parts[1])
-        amount = int(parts[2])
-    except ValueError:
-        return
-
-    mode = parts[3] if len(parts) > 3 else "full"
-    today = get_today_str()
-    table_no = get_next_table_no(message.chat.id)
-
-    conn = sqlite3.connect("club_bot.db")
-    c = conn.cursor()
-    c.execute("SELECT name FROM users WHERE user_id = ?", (p2_id,))
-    p2_row = c.fetchone()
-    p2_name = p2_row[0].upper() if p2_row else f"USER_{p2_id}"
-
-    table_text = build_table_text(table_no, p1_name, p2_name, amount, mode)
-    sent = bot.send_message(message.chat.id, table_text, parse_mode="HTML", reply_markup=get_table_buttons())
-
-    c.execute(
-        """INSERT INTO tables (table_date, table_no, message_id, chat_id, p1_id, p1_name, p2_id, p2_name, amount, mode)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (today, table_no, sent.message_id, message.chat.id, p1_id, p1_name, p2_id, p2_name, amount, mode)
+def register_user(user):
+  data = get_user_by_id(user.id)
+  uname = user.username if user.username else f"user_{user.id}"
+  if not data:
+    cursor.execute(
+        "INSERT INTO users (user_id, username, first_name) VALUES (?, ?, ?)",
+        (user.id, uname, user.first_name),
     )
     conn.commit()
-    conn.close()
-
-    try:
-        bot.delete_message(message.chat.id, message.message_id)
-    except Exception:
-        pass
-
-def finalize_table_result(table_row, winner_side):
-    db_id, t_date, table_no, msg_id, chat_id, p1_id, p1_name, p2_id, p2_name, amount, mode, notes, status = table_row
-    conn = sqlite3.connect("club_bot.db")
-    c = conn.cursor()
-
-    if winner_side == "CANCEL":
-        c.execute("UPDATE tables SET status = 'CANCELLED' WHERE id = ?", (db_id,))
-        conn.commit()
-        conn.close()
-        new_text = build_table_text(table_no, p1_name, p2_name, amount, mode, notes, winner="CANCEL")
-        try:
-            bot.edit_message_text(new_text, chat_id, msg_id, parse_mode="HTML")
-        except Exception:
-            bot.send_message(chat_id, new_text, parse_mode="HTML")
-        return
-
-    winner_id, winner_name, loser_id, loser_name = (p1_id, p1_name, p2_id, p2_name) if winner_side == "P1" else (p2_id, p2_name, p1_id, p1_name)
-
-    c.execute("UPDATE users SET balance = balance + ?, matches = matches + 1, wins = wins + 1 WHERE user_id = ?", (amount, winner_id))
-    c.execute("UPDATE users SET balance = balance - ?, matches = matches + 1, losses = losses + 1 WHERE user_id = ?", (amount, loser_id))
-    c.execute("UPDATE tables SET status = 'COMPLETED' WHERE id = ?", (db_id,))
+  else:
+    cursor.execute(
+        "UPDATE users SET username = ?, first_name = ? WHERE user_id = ?",
+        (uname, user.first_name, user.id),
+    )
     conn.commit()
-    conn.close()
+  return get_user_by_id(user.id)
 
-    new_text = build_table_text(table_no, p1_name, p2_name, amount, mode, notes, winner=winner_side)
+
+# आज का अगला टेबल नंबर निकालना (हर 24 घंटे / नई तारीख पर 1 से शुरू होगा)
+def get_next_table_no():
+  today = datetime.now().strftime("%Y-%m-%d")
+  cursor.execute("SELECT MAX(table_no) FROM tables WHERE date_str = ?", (today,))
+  res = cursor.fetchone()[0]
+  return 1 if res is None else res + 1
+
+
+# 1. /start कमांड (पर्सनल चैट में INFO और अपडेट)
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  user = update.effective_user
+  data = register_user(user)
+  if update.effective_chat.type != "private":
+    await update.message.reply_text(
+        "✅ आपका अकाउंट रजिस्टर हो गया है। बैलेंस देखने के लिए बॉट को पर्सनल में"
+        " /start करें।"
+    )
+    return
+
+  _, username, first_name, balance, matches, wins, losses, pin = data
+  text = (
+      f"🧾 **{first_name}'s INFO**\n\n"
+      f"💠 Balance: ₹{balance}\n"
+      f"📊 Stats: {matches} matches | 🏆 {wins} wins | ❌ {losses} losses\n"
+      f"👤 Username: @{username}\n"
+      f"🆔 User ID: `{user.id}`\n"
+      f"🔐 Security PIN: `{pin}`\n"
+      f"🔔 Notifications: Active"
+  )
+  kb = [
+      [InlineKeyboardButton("💰 BALANCE", callback_data="refresh_info")],
+      [
+          InlineKeyboardButton("📞 SUPPORT", url="https://t.me"),
+          InlineKeyboardButton("🔄", callback_data="refresh_info"),
+      ],
+  ]
+  await update.message.reply_text(
+      text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown"
+  )
+
+
+# 2. /pin कमांड (यूज़र अपना पिन सेट करेगा)
+async def set_pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  if update.effective_chat.type != "private":
+    await update.message.reply_text(
+        "⚠️ सुरक्षा के लिए पिन सिर्फ बॉट की पर्सनल चैट में सेट करें!"
+    )
+    return
+  register_user(update.effective_user)
+  if not context.args or len(context.args[0]) != 4 or not context.args[0].isdigit():
+    await update.message.reply_text("सही फॉर्मेट: `/pin 1234` (4 अंकों का नंबर)", parse_mode="Markdown")
+    return
+
+  new_pin = context.args[0]
+  cursor.execute(
+      "UPDATE users SET pin = ? WHERE user_id = ?",
+      (new_pin, update.effective_user.id),
+  )
+  conn.commit()
+  await update.message.reply_text(
+      f"🔐 आपका नया PIN `{new_pin}` सफलतापूर्वक सेट हो गया है।",
+      parse_mode="Markdown",
+  )
+
+
+# 3. एडमिन बैलेंस जोड़ना (/addbal UserID Amount)
+async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  if update.effective_user.id not in ADMIN_IDS:
+    return
+  try:
+    uid = int(context.args[0])
+    amt = int(context.args[1])
+    cursor.execute(
+        "UPDATE users SET balance = balance + ? WHERE user_id = ?", (amt, uid)
+    )
+    conn.commit()
+    await update.message.reply_text(f"✅ ID `{uid}` में ₹{amt} जोड़ दिए गए।", parse_mode="Markdown")
     try:
+      await context.bot.send_message(
+          uid,
+          f"🔔 **Balance Added!**\nआपके वॉलेट में **₹{amt}** जोड़ दिए गए हैं।",
+          parse_mode="Markdown",
+      )
+    except:
+      pass
+  except:
+    await update.message.reply_text("फॉर्मेट: `/addbal 8792444260 500`", parse_mode="Markdown")
+
+
+# 4. एडमिन बैलेंस घटाना (/minusbal UserID Amount)
+async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  if update.effective_user.id not in ADMIN_IDS:
+    return
+  try:
+    uid = int(context.args[0])
+    amt = int(context.args[1])
+    cursor.execute(
+        "UPDATE users SET balance = balance - ? WHERE user_id = ?", (amt, uid)
+    )
+    conn.commit()
+    await update.message.reply_text(f"✅ ID `{uid}` से ₹{amt} काट लिए गए।", parse_mode="Markdown")
+    try:
+      await context.bot.send_message(
+          uid,
+          f"🔔 **Balance Deducted!**\nआपके वॉलेट से **₹{amt}** काट लिए गए हैं।",
+          parse_mode="Markdown",
+      )
+    except:
+      pass
+  except:
+    await update.message.reply_text("फॉर्मेट: `/minusbal 8792444260 200`", parse_mode="Markdown")
+
+
+# 5. नई टेबल लगाना (/table @user1 @user2 100 full)
+async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  if update.effective_user.id not in ADMIN_IDS:
+    return
+  try:
+    u1_str = context.args[0]
+    u2_str = context.args[1]
+    amt = int(context.args[2])
+    note = " ".join(context.args[3:]) if len(context.args) > 3 else ""
+
+    u1 = get_user_by_username(u1_str)
+    u2 = get_user_by_username(u2_str)
+
+    if not u1 or not u2:
+      await update.message.reply_text(
+          "❌ दोनों खिलाड़ियों का बॉट में रजिस्टर (/start) होना ज़रूरी है!"
+      )
+      return
+
+    if u1[3] < amt or u2[3] < amt:
+      await update.message.reply_text(
+          f"❌ कम बैलेंस! {u1[1]} (₹{u1[3]}) या {u2[1]} (₹{u2[3]}) के पास ₹{amt} नहीं हैं।"
+      )
+      return
+
+    # दोनों के खाते से पैसे काटना
+    cursor.execute(
+        "UPDATE users SET balance = balance - ? WHERE user_id = ?", (amt, u1[0])
+    )
+    cursor.execute(
+        "UPDATE users SET balance = balance - ? WHERE user_id = ?", (amt, u2[0])
+    )
+
+    t_no = get_next_table_no()
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    cursor.execute(
+        """
+            INSERT INTO tables (table_no, date_str, p1_id, p1_name, p2_id, p2_name, amount, note, chat_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            t_no,
+            today,
+            u1[0],
+            u1[1].upper(),
+            u2[0],
+            u2[1].upper(),
+            amt,
+            note,
+            update.effective_chat.id,
+        ),
+    )
+    db_id = cursor.lastrowid
+    conn.commit()
+
+    msg_text = (
+        f"👑 **SK NIGHT CLUB** 👑\n"
+        f"**TABLE NO {t_no}**\n\n"
+        f"(1). {u1[1].upper()}\n\n"
+        f"(2). {u2[1].upper()}\n\n"
+        f"₹{amt} 🎲 {note}"
+    )
+
+    kb = [
+        [
+            InlineKeyboardButton("🏆 P1 W", callback_data=f"win_{db_id}_1"),
+            InlineKeyboardButton("🏆 P2 W", callback_data=f"win_{db_id}_2"),
+        ],
+        [InlineKeyboardButton("CANCEL", callback_data=f"cancel_{db_id}")],
+    ]
+    sent_msg = await update.message.reply_text(
+        msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown"
+    )
+
+    cursor.execute(
+        "UPDATE tables SET message_id = ? WHERE id = ?",
+        (sent_msg.message_id, db_id),
+    )
+    conn.commit()
+  except Exception as e:
+    await update.message.reply_text(
+        "सही फॉर्मेट: `/table @player1 @player2 100 full no iphone`",
+        parse_mode="Markdown",
+    )
+
+
+# रिज़ल्ट अपडेट करने का मुख्य फंक्शन
+async def process_result(context, db_id, action, chat_id=None, message_id=None):
+  cursor.execute("SELECT * FROM tables WHERE id = ?", (db_id,))
+  t = cursor.fetchone()
+  if not t or t[9] != "ACTIVE":
+    return False
+
+  _, t_no, _, p1_id, p1_name, p2_id, p2_name, amt, note, _, c_id, m_id = t
+  total_win = amt * 2  # अगर कमीशन काटना हो तो यहाँ बदलाव करें (जैसे int(amt * 1.9))
+
+  if action == "1":
+    # P1 जीता (नाम के आगे ✅)
+    cursor.execute(
+        "UPDATE users SET balance = balance + ?, matches = matches + 1, wins ="
+        " wins + 1 WHERE user_id = ?",
+        (total_win, p1_id),
+    )
+    cursor.execute(
+        "UPDATE users SET matches = matches + 1, losses = losses + 1 WHERE"
+        " user_id = ?",
+        (p2_id,),
+    )
+    cursor.execute("UPDATE tables SET status = 'COMPLETED' WHERE id = ?", (db_id,))
+    new_text = (
+        f"👑 **SK NIGHT CLUB** 👑\n"
+        f"**TABLE NO {t_no}**\n\n"
+        f"(1). {p1_name} ✅\n\n"
+        f"(2). {p2_name}\n\n"
+        f"₹{amt} 🎲 {note}"
+    )
+    try:
+      await context.bot.send_message(
+          p1_id,
+          f"🏆 बधाई हो! आप Table No {t_no} जीत गए। आपके खाते में ₹{total_win} जुड़ गए हैं।",
+      )
+      await context.bot.send_message(
+          p2_id, f"❌ आप Table No {t_no} (₹{amt}) हार गए हैं।"
+      )
+    except:
+      pass
+
+  elif action == "2":
+    # P2 जीता (नाम के आगे ✅)
+    cursor.execute(
