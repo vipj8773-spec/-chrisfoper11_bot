@@ -33,7 +33,6 @@ cur.execute("CREATE TABLE IF NOT EXISTS users (uid TEXT PRIMARY KEY, uname TEXT,
 cur.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
 conn.commit()
 
-# भारतीय समय (IST = UTC + 5:30)
 IST = timezone(timedelta(hours=5, minutes=30))
 
 tables = {}
@@ -53,14 +52,12 @@ def set_meta(key, val):
 
 
 def get_cycle_date():
-    """सुबह 7:00 बजे के आधार पर आज की तारीख निकालता है"""
     now_ist = datetime.now(IST)
     adjusted = now_ist - timedelta(hours=7)
     return adjusted.strftime("%Y-%m-%d")
 
 
 def check_and_reset_daily():
-    """24 घंटे में (सुबह 7:00 बजे) टेबल नंबर और कमीशन रीसेट करता है"""
     global t_count, daily_commission
     today_cycle = get_cycle_date()
     last_date = get_meta("last_reset_date", "")
@@ -71,7 +68,7 @@ def check_and_reset_daily():
         set_meta("last_reset_date", today_cycle)
         set_meta("t_count", 0)
         set_meta("daily_commission", 0)
-        logging.info(f"सुबह 7:00 बजे नया चक्र शुरू ({today_cycle}) - टेबल नंबर 1 से शुरू होगा।")
+        logging.info(f"New cycle started ({today_cycle}) - Table reset to 1")
     else:
         t_count = int(get_meta("t_count", "0"))
         daily_commission = int(get_meta("daily_commission", "0"))
@@ -175,7 +172,6 @@ async def dm(context, uid, text):
             pass
 
 
-# सिर्फ /pin कमांड चलाने पर ही बैलेंस पिन करेगा और कुछ नहीं करेगा
 async def pin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_chat.type == "private":
         return
@@ -208,7 +204,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_tg_user(u)
     check_and_reset_daily()
 
-    # पर्सनल चैट (DM) में सभी को यही हिसाब दिखाएगा
     if update.effective_chat.type == "private":
         total_bal = get_total_users_bal()
         msg = (
@@ -228,7 +223,6 @@ async def bal_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_tg_user(u)
     check_and_reset_daily()
 
-    # पर्सनल चैट (DM) में सभी को यही हिसाब दिखाएगा
     if update.effective_chat.type == "private":
         total_bal = get_total_users_bal()
         msg = (
@@ -295,7 +289,6 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_tg_user(update.effective_user)
     asyncio.create_task(del_msg(update.message, 2))
 
-    # हर नई टेबल पर चेक करें कि 24 घंटे (सुबह 7 बजे) पूरे हुए या नहीं
     check_and_reset_daily()
 
     raw_text = update.message.text
@@ -319,3 +312,16 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for m_user in mentions:
         uid, disp, _ = get_user(m_user)
         if await is_admin(update, context, uid):
+            err = await update.message.reply_text("❌ एडमिन की टेबल नहीं लग सकती।")
+            asyncio.create_task(del_msg(err, 5))
+            return
+        if uid not in seen:
+            seen.add(uid)
+            plist.append((uid, disp))
+
+    if len(plist) < 2:
+        err = await update.message.reply_text("❌ सही फॉर्मेट: /new @Player1 @Player2 100 full")
+        asyncio.create_task(del_msg(err, 5))
+        return
+
+    clean_body = re.sub(r"@[A-Za-z0-9_]+", "", body)
