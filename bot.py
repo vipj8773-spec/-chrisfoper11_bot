@@ -9,7 +9,6 @@ from datetime import datetime, timedelta, timezone
 from threading import Thread
 from flask import Flask
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import Conflict
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 logging.basicConfig(level=logging.INFO)
@@ -322,3 +321,5 @@ async def new_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if len(plist) < 2:
         err = await update.message.reply_text("❌ सही फॉर्मेट: /new @Player1 @Player2 100 full")
+        asyncio.create_task(del_msg(err, 5))
+        return
