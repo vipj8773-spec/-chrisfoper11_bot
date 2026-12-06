@@ -91,16 +91,12 @@ def table_text(t_no, p1_n, p2_n, amt, gtype, win_p=0, cancelled=False):
     return f"<b>TABLE NO {t_no}</b>\n\n(1). {p1_n}{p1_m}\n\n(2). {p2_n}{p2_m}\n\n<b>₹{amt}</b> 🎲 <b>{gtype}</b>{ft}"
 
 def table_kb(uid):
-    try:
-        return InlineKeyboardMarkup([
-            [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1", api_kwargs={"style": "primary"}), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2", api_kwargs={"style": "primary"})],
-            [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}", api_kwargs={"style": "danger"})]
-        ])
-    except Exception:
-        return InlineKeyboardMarkup([
-            [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
-            [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
-        ])
+return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
+        [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
+    ])    
+        
+        
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user; d = get_u(u.id, u.first_name, u.username)
