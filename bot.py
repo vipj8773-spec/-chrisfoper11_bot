@@ -173,7 +173,7 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
     if len(args) < 3 or not args[2].isdigit():
         m = await context.bot.send_message(update.effective_chat.id, "⚠️ लिखें: <code>/new @user1 @user2 100 full</code>", parse_mode="HTML")
-    return asyncio.create_task(del_later(m, 6))
+        return asyncio.create_task(del_later(m, 6))
     p1, p2, amt, gt = find_u(args[0]), find_u(args[1]), int(args[2]), (" ".join(args[3:]) if len(args) > 3 else "full")
     if not p1 or not p2:
         m = await context.bot.send_message(update.effective_chat.id, "❌ खिलाड़ी नहीं मिला।")
