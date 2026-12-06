@@ -168,7 +168,7 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = c.lastrowid; conn.commit()
     try: await update.message.delete()
     except Exception: pass
-sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
+    sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
     c.execute("UPDATE tables SET msg_id=? WHERE uid=?", (sent.message_id, uid)); conn.commit()
     await update_pinned_list(context.bot, cid)
 
