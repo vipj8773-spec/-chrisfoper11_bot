@@ -153,3 +153,25 @@ async def del_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     if not context.args or not context.args[0].isdigit(): return await update.message.reply_text("⚠️ लिखें: <code>/del 28</code>", parse_mode="HTML")
     tid = int(context.args[0])
+c.execute("SELECT * FROM tables WHERE id=? AND status='ACTIVE'", (tid,))
+    t = c.fetchone()
+    if not t: return await update.message.reply_text(f"❌ Table #{tid} एक्टिव नहीं है।")
+    c.execute("UPDATE users SET balance=balance+?, matches=MAX(0,matches-1) WHERE id=?", (t[7], t[1]))
+    c.execute("UPDATE users SET balance=balance+?, matches=MAX(0,matches-1) WHERE id=?", (t[7], t[4]))
+    c.execute("DELETE FROM tables WHERE id=?", (tid,)); conn.commit()
+    await update.message.reply_text(f"🗑️ <b>Table #{tid} डिलीट!</b> दोनों के ₹{t[7]} वापस कर दिए गए।", parse_mode="HTML")
+
+def main():
+    print("BOT STARTING...", flush=True)
+    threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 10000))), Web).serve_forever(), daemon=True).start()
+    tok = "9149977876:AAE-Gwzs5Uy_150JLYChC8FQNchMekWvB_o"
+    app = Application.builder().token(tok.strip()).build()
+    for cmd, fn in [("start", start), ("pin", pin), ("add", add_b), ("cut", cut_b), ("minus", cut_b), ("info", info), ("bal", info), ("new", new_t), ("active", active_t), ("tables", active_t), ("win", win_t), ("del", del_t), ("cancel", del_t)]:
+        app.add_handler(CommandHandler(cmd, fn))
+    app.add_handler(CallbackQueryHandler(ref, pattern="^ref$"))
+    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, auto_save))
+    print("BOT IS LIVE NOW!", flush=True)
+    app.run_polling(drop_pending_updates=True)
+
+if __name__ == "__main__":
+    main()
