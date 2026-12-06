@@ -91,7 +91,7 @@ def table_text(t_no, p1_n, p2_n, amt, gtype, win_p=0, cancelled=False):
     return f"<b>TABLE NO {t_no}</b>\n\n(1). {p1_n}{p1_m}\n\n(2). {p2_n}{p2_m}\n\n<b>₹{amt}</b> 🎲 <b>{gtype}</b>{ft}"
 
 def table_kb(uid):
-return InlineKeyboardMarkup([
+    return InlineKeyboardMarkup([
         [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
         [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
     ])    
