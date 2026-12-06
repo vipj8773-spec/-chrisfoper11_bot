@@ -120,21 +120,35 @@ async def pin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     get_u(u.id, u.first_name, u.username); c.execute("UPDATE users SET pin=? WHERE id=?", (args[0], u.id)); conn.commit()
     await update.message.reply_text(f"✅ आपका नया PIN <code>{args[0]}</code> सेट हो गया!", parse_mode="HTML")
 
-def p_amt(update, args):
-    if update.message.reply_to_message:
-        if not args or not args[0].isdigit(): return None, None, "⚠️ लिखें: <code>/add 500</code>"
-        t = update.message.reply_to_message.from_user; return get_u(t.id, t.first_name, t.username), int(args[0]), None
-    if len(args) >= 2 and args[-1].isdigit():
-        d = find_u(" ".join(args[:-1]))
-        return (d, int(args[-1]), None) if d else (None, None, "❌ यूज़र नहीं मिला।")
-    return None, None, "⚠️ तरीका: <code>/add @username 500</code>"
+async def del_later(msg, sec=3):
+    await asyncio.sleep(sec)
+    try: await msg.delete()
+    except Exception: pass
 
 async def add_b(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
+    try: await update.message.delete()
+    except Exception: pass
     d, amt, err = p_amt(update, context.args)
-    if err: return await update.message.reply_text(err, parse_mode="HTML")
+    if err:
+        m = await context.bot.send_message(update.effective_chat.id, err, parse_mode="HTML")
+        return asyncio.create_task(del_later(m, 3))
     nb = d["bal"] + amt; c.execute("UPDATE users SET balance=? WHERE id=?", (nb, d["id"])); conn.commit()
-    await update.message.reply_text(f"✅ <b>{d['name']}</b> में ₹{amt} जोड़े गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
+    m = await context.bot.send_message(update.effective_chat.id, f"✅ <b>{d['username']}</b> में ₹{amt} जोड़े गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
+    asyncio.create_task(del_later(m, 3))
+    await update_pinned_list(context.bot, update.effective_chat.id)
+
+async def cut_b(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    try: await update.message.delete()
+    except Exception: pass
+    d, amt, err = p_amt(update, context.args)
+    if err:
+        m = await context.bot.send_message(update.effective_chat.id, err, parse_mode="HTML")
+        return asyncio.create_task(del_later(m, 3))
+    nb = max(0, d["bal"] - amt); c.execute("UPDATE users SET balance=? WHERE id=?", (nb, d["id"])); conn.commit()
+    m = await context.bot.send_message(update.effective_chat.id, f"🔻 <b>{d['username']}</b> से ₹{amt} काटे गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
+    asyncio.create_task(del_later(m, 3))
     await update_pinned_list(context.bot, update.effective_chat.id)
 
 async def cut_b(update: Update, context: ContextTypes.DEFAULT_TYPE):
