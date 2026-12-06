@@ -4,7 +4,7 @@ import os, sqlite3, threading, time, traceback
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-TOKEN = "9041927688:AAHeMhTFfssbfuEOfTUVD-2Pm5_dAtk0ThE"
+TOKEN = "YAHAN_APNA_NAYA_TOKEN_DALEN"
 ADMIN_IDS = [8783427206]
 
 class KeepAliveHandler(BaseHTTPRequestHandler):
@@ -66,24 +66,42 @@ async def set_pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     try:
-        uid, amt = int(context.args[0]), int(context.args[1])
+        uname = context.args[0].replace("@", "")
+        amt = int(context.args[1])
+        u = get_by_uname(uname)
+        if not u:
+            await update.message.reply_text("❌ यह खिलाड़ी रजिस्टर नहीं है! पहले इसे बॉट पर `/start` करने बोलें।", parse_mode="Markdown")
+            return
+        uid = u[0]
         cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amt, uid))
         conn.commit()
-        await update.message.reply_text(f"✅ ID `{uid}` में ₹{amt} जुड़ गए।", parse_mode="Markdown")
-        await context.bot.send_message(uid, f"🔔 आपके वॉलेट में ₹{amt} जोड़ दिए गए हैं।")
+        await update.message.reply_text(f"✅ @{uname} के वॉलेट में ₹{amt} जुड़ गए।")
+        try:
+            await context.bot.send_message(uid, f"🔔 आपके वॉलेट में ₹{amt} जोड़ दिए गए हैं।")
+        except:
+            pass
     except:
-        await update.message.reply_text("फॉर्मेट: `/addbal UserID Amount`", parse_mode="Markdown")
+        await update.message.reply_text("फॉर्मेट: `/add @username 100`", parse_mode="Markdown")
 
 async def minus_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     try:
-        uid, amt = int(context.args[0]), int(context.args[1])
+        uname = context.args[0].replace("@", "")
+        amt = int(context.args[1])
+        u = get_by_uname(uname)
+        if not u:
+            await update.message.reply_text("❌ यह खिलाड़ी रजिस्टर नहीं है!", parse_mode="Markdown")
+            return
+        uid = u[0]
         cursor.execute("UPDATE users SET balance = balance - ? WHERE user_id = ?", (amt, uid))
         conn.commit()
-        await update.message.reply_text(f"✅ ID `{uid}` से ₹{amt} कट गए।", parse_mode="Markdown")
-        await context.bot.send_message(uid, f"🔔 आपके वॉलेट से ₹{amt} काट लिए गए हैं।")
+        await update.message.reply_text(f"✅ @{uname} के वॉलेट से ₹{amt} कट गए।")
+        try:
+            await context.bot.send_message(uid, f"🔔 आपके वॉलेट से ₹{amt} काट लिए गए हैं।")
+        except:
+            pass
     except:
-        await update.message.reply_text("फॉर्मेट: `/minusbal UserID Amount`", parse_mode="Markdown")
+        await update.message.reply_text("फॉर्मेट: `/minus @username 100`", parse_mode="Markdown")
 
 async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
@@ -104,7 +122,7 @@ async def create_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cursor.execute("UPDATE tables SET message_id = ? WHERE id = ?", (sent.message_id, db_id))
         conn.commit()
     except:
-        await update.message.reply_text("फॉर्मेट: `/table @p1 @p2 100 full`", parse_mode="Markdown")
+        await update.message.reply_text("फॉर्मेट: `/new @p1 @p2 100 full`", parse_mode="Markdown")
 
 async def res_process(context, db_id, act):
     cursor.execute("SELECT * FROM tables WHERE id = ?", (db_id,))
@@ -137,49 +155,21 @@ async def active_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not rows:
         await update.message.reply_text("✅ कोई Active टेबल नहीं है।")
         return
-    await update.message.reply_text("📋 **ACTIVE TABLES:**\n" + "\n".join([f"🔹 Table {r[0]}: {r[1]} vs {r[2]} (₹{r[3]})" for r in rows]), parse_mode="Markdown")
+    await update.message.reply_text("📋 **ACTIVE TABLES:**\n" + "\n".join([f"🔹 Table {r[0]}: (1) {r[1]} vs (2) {r[2]} (₹{r[3]})" for r in rows]), parse_mode="Markdown")
 
 async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     try:
-        t_no, w_name, today = int(context.args[0]), context.args[1].replace("@", "").upper(), datetime.now().strftime("%Y-%m-%d")
+        t_no = int(context.args[0])
+        winner = context.args[1].replace("@", "").upper()
+        today = datetime.now().strftime("%Y-%m-%d")
         cursor.execute("SELECT id, p1_name, p2_name FROM tables WHERE table_no = ? AND date_str = ? AND status = 'ACTIVE'", (t_no, today))
         t = cursor.fetchone()
-        if t and w_name == t[1]: await res_process(context, t[0], "1")
-        elif t and w_name == t[2]: await res_process(context, t[0], "2")
-        else: await update.message.reply_text("❌ टेबल या खिलाड़ी नहीं मिला।")
-    except:
-        await update.message.reply_text("फॉर्मेट: `/win 1 @MOHD`", parse_mode="Markdown")
-
-async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    if q.data == "ref":
-        d = reg_user(q.from_user)
-        txt = f"🧾 **{d[2]}'s INFO**\n\n💠 Balance: ₹{d[3]}\n📊 Stats: {d[4]} matches | 🏆 {d[5]} wins | ❌ {d[6]} losses\n👤 Username: @{d[1]}\n🆔 User ID: `{q.from_user.id}`\n🔐 PIN: `{d[7]}`"
-        await q.answer("Updated!")
-        try: await q.edit_message_text(txt, reply_markup=q.message.reply_markup, parse_mode="Markdown")
-        except: pass
-        return
-    if q.from_user.id not in ADMIN_IDS:
-        await q.answer("❌ केवल Admin ही यह बटन दबा सकता है!", show_alert=True)
-        return
-    
-
-
-def main():
-    threading.Thread(target=run_web_server, daemon=True).start()
-    while True:
-        try:
-            print("=== BOT STARTING NOW ===", flush=True)
-            app = Application.builder().token(TOKEN).build()
-            for cmd, fn in [("start", start_cmd), ("pin", set_pin), ("addbal", add_bal), ("minusbal", minus_bal), ("table", create_table), ("active", active_cmd), ("win", win_cmd)]:
-                app.add_handler(CommandHandler(cmd, fn))
-            app.add_handler(CallbackQueryHandler(btn_click))
-            app.run_polling()
-        except Exception:
-            print("!!! ASLI ERROR YE HAI !!!", flush=True)
-            traceback.print_exc()
-            time.sleep(15)
-
-if __name__ == "__main__":
-    main()
+        if not t:
+            await update.message.reply_text("❌ यह टेबल नंबर Active नहीं है।")
+            return
+        if winner == "1" or winner == t[1]:
+            await res_process(context, t[0], "1")
+            await update.message.reply_text(f"✅ Table {t_no}: (1) {t[1]} को Winner घोषित किया गया!")
+        elif winner == "2" or winner == t[2]:
+            await res_process(context, t[0], "2")
