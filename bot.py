@@ -163,8 +163,8 @@ async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if q.from_user.id not in ADMIN_IDS:
         await q.answer("❌ केवल Admin ही यह बटन दबा सकता है!", show_alert=True)
         return
-    await q.answer()
-parts = q.data.split("_")
+      await q.answer()
+     parts = q.data.split("_")
     if parts[0] == "w": await res_process(context, int(parts[1]), parts[2])
     elif parts[0] == "c": await res_process(context, int(parts[1]), "cancel")
 
