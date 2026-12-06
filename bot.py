@@ -178,6 +178,11 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 if __name__ == "__main__":
     threading.Thread(target=run_web_server, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("setpin", set_pin))
+    app.add_handler(CommandHandler("addbal", add_bal))
+    app.add_handler(CommandHandler("minusbal", minus_bal))
+    app.add_handler(CommandHandler("table", create_table))
     app.add_handler(CommandHandler("active", active_cmd))
     app.add_handler(CommandHandler("win", win_cmd))
     app.run_polling()
