@@ -153,7 +153,7 @@ async def del_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     if not context.args or not context.args[0].isdigit(): return await update.message.reply_text("⚠️ लिखें: <code>/del 28</code>", parse_mode="HTML")
     tid = int(context.args[0])
-c.execute("SELECT * FROM tables WHERE id=? AND status='ACTIVE'", (tid,))
+    c.execute("SELECT * FROM tables WHERE id=? AND status='ACTIVE'", (tid,))
     t = c.fetchone()
     if not t: return await update.message.reply_text(f"❌ Table #{tid} एक्टिव नहीं है।")
     c.execute("UPDATE users SET balance=balance+?, matches=MAX(0,matches-1) WHERE id=?", (t[7], t[1]))
