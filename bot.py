@@ -1,11 +1,31 @@
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import os
 import sqlite3
+import threading
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
+# अपना बॉट टोकन यहाँ डालें
 TOKEN = "YOUR_BOT_TOKEN_HERE"
-ADMIN_IDS = [8792444260]
+ADMIN_IDS = [8783427296]
 
+# --- Render Web Service को चालू रखने के लिए छोटा सर्वर ---
+class KeepAliveHandler(BaseHTTPRequestHandler):
+
+  def do_GET(self):
+    self.send_response(200)
+    self.end_headers()
+    self.wfile.write(b"Bot is running!")
+
+
+def run_web_server():
+  port = int(os.environ.get("PORT", 8080))
+  server = HTTPServer(("0.0.0.0", port), KeepAliveHandler)
+  server.serve_forever()
+
+
+# --- Database Setup ---
 conn = sqlite3.connect("sk_club.db", check_same_thread=False)
 cursor = conn.cursor()
 
@@ -60,6 +80,7 @@ def next_t_no():
   return 1 if res is None else res + 1
 
 
+# --- Bot Commands ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
   data = reg_user(update.effective_user)
   if update.effective_chat.type != "private":
@@ -260,18 +281,3 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
       await update.message.reply_text("❌ टेबल या खिलाड़ी नहीं मिला।")
   except:
     await update.message.reply_text("फॉर्मेट: `/win 1 @MOHD`", parse_mode="Markdown")
-
-
-async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
-  q = update.callback_query
-  if q.data == "ref":
-    d = reg_user(q.from_user)
-    txt = f"🧾 **{d[2]}'s INFO**\n\n💠 Balance: ₹{d[3]}\n📊 Stats: {d[4]} matches | 🏆 {d[5]} wins | ❌ {d[6]} losses\n👤 Username: @{d[1]}\n🆔 User ID: `{q.from_user.id}`\n🔐 PIN: `{d[7]}`"
-    await q.answer("Updated!")
-    try:
-      await q.edit_message_text(
-          txt, reply_markup=q.message.reply_markup, parse_mode="Markdown"
-      )
-    except:
-      pass
-    return
