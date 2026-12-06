@@ -166,7 +166,7 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     t_no, td, cid = next_table_no(), today_str(), update.effective_chat.id
     c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
     c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
-c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
+    c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
     uid = c.lastrowid; conn.commit()
     try: await update.message.delete()
     except Exception: pass
