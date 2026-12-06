@@ -3,9 +3,13 @@ import sqlite3
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
+# यहाँ अपनी टेलीग्राम User ID डालें
 ADMIN_IDS = [8783427206]
+
+# विनिंग पर कमीशन प्रतिशत (0 रखेंगे तो पूरा डबल मिलेगा, 5 रखेंगे तो 5% कमीशन कटेगा)
+COMMISSION_PERCENT = 5
 
 class HealthCheck(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -21,7 +25,36 @@ def run_web():
 
 conn = sqlite3.connect("bot_database.db", check_same_thread=False)
 cursor = conn.cursor()
-cursor.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, username TEXT, balance INTEGER DEFAULT 0, matches INTEGER DEFAULT 0, wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, pin TEXT DEFAULT 'Not Set')")
+
+# यूज़र्स की टेबल
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        username TEXT,
+        balance INTEGER DEFAULT 0,
+        matches INTEGER DEFAULT 0,
+        wins INTEGER DEFAULT 0,
+        losses INTEGER DEFAULT 0,
+        pin TEXT DEFAULT 'Not Set'
+    )
+""")
+
+# एक्टिव गेम्स / टेबल्स की टेबल
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS tables (
+        table_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        p1_id INTEGER,
+        p1_name TEXT,
+        p1_user TEXT,
+        p2_id INTEGER,
+        p2_name TEXT,
+        p2_user TEXT,
+        amount INTEGER,
+        game_type TEXT,
+        status TEXT DEFAULT 'ACTIVE'
+    )
+""")
 conn.commit()
 
 def get_user(uid, name="User", username=None):
@@ -37,6 +70,11 @@ def get_user(uid, name="User", username=None):
     cursor.execute("SELECT * FROM users WHERE id = ?", (uid,))
     r = cursor.fetchone()
     return {"id": r[0], "name": r[1], "username": r[2], "balance": r[3], "matches": r[4], "wins": r[5], "losses": r[6], "pin": r[7]}
+
+async def auto_save_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user and not update.effective_user.is_bot:
+        u = update.effective_user
+        get_user(u.id, u.first_name, u.username)
 
 def find_user(q):
     q = q.strip().lower()
@@ -62,14 +100,16 @@ def card_text(d):
 def kb():
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]])
 
+# 1. /start (पर्सनल में कार्ड और ग्रुप में मैसेज)
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     d = get_user(u.id, u.first_name, u.username)
     if update.effective_chat.type == "private":
         await update.message.reply_text(card_text(d), parse_mode="HTML", reply_markup=kb())
     else:
-        await update.message.reply_text("अपना बैलेंस देखने के लिए मुझे पर्सनल (DM) में /start भेजें।")
+        await update.message.reply_text("अपना बैलेंस और कार्ड देखने के लिए मुझे पर्सनल (DM) में /start भेजें।")
 
+# 2. REFRESH बटन
 async def refresh(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     d = get_user(q.from_user.id, q.from_user.first_name, q.from_user.username)
@@ -79,6 +119,7 @@ async def refresh(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         await q.answer("पहले से अपडेटेड है।")
 
+# 3. /pin कमांड
 async def pin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     args = context.args
@@ -118,10 +159,11 @@ def parse_amt(update: Update, args):
     if len(args) >= 2 and args[-1].isdigit():
         d = find_user(" ".join(args[:-1]))
         if not d:
-            return None, None, "❌ यूज़र नहीं मिला (पहले यूज़र से /start करवाएं या ID लिखें)।"
+            return None, None, "❌ यूज़र नहीं मिला (उनके मैसेज पर Reply करके /add लिखें)।"
         return d, int(args[-1]), None
-    return None, None, "⚠️ तरीका: <code>/add Neha 500</code> या Reply करके <code>/add 500</code>"
+    return None, None, "⚠️ तरीका: <code>/add @username 500</code> या Reply करके <code>/add 500</code>"
 
+# 4. /add बैलेंस जोड़ना
 async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -134,6 +176,7 @@ async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn.commit()
     await update.message.reply_text(f"✅ <b>{d['name']}</b> के खाते में ₹{amt} जोड़े गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
 
+# 5. /minus या /cut बैलेंस काटना
 async def cut_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -146,6 +189,7 @@ async def cut_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn.commit()
     await update.message.reply_text(f"🔻 <b>{d['name']}</b> के खाते से ₹{amt} काटे गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
 
+# 6. /info या /bal किसी का कार्ड देखना
 async def info_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -158,21 +202,41 @@ async def info_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ यूज़र नहीं मिला।")
             return
     else:
-        await update.message.reply_text("⚠️ लिखें: <code>/info Neha</code>", parse_mode="HTML")
+        await update.message.reply_text("⚠️ लिखें: <code>/info @username</code>", parse_mode="HTML")
         return
     await update.message.reply_text(card_text(d), parse_mode="HTML")
 
-def main():
-    threading.Thread(target=run_web, daemon=True).start()
-    token = os.environ.get("BOT_TOKEN") or os.environ.get("TOKEN")
-    app = Application.builder().token(token.strip()).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("pin", pin_cmd))
-    app.add_handler(CommandHandler("add", add_bal))
-    app.add_handler(CommandHandler(["cut", "minus"], cut_bal))
-    app.add_handler(CommandHandler(["info", "bal"], info_cmd))
-    app.add_handler(CallbackQueryHandler(refresh, pattern="^ref$"))
-    app.run_polling(drop_pending_updates=True)
+# 7. /new नया टेबल लगाना (/new @user1 @user2 100 FuLL BEST OF LUCK)
+async def new_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS:
+        return
+    args = context.args
+    if len(args) < 3 or not args[2].isdigit():
+        await update.message.reply_text("⚠️ तरीका:\n<code>/new @user1 @user2 100 FuLL BEST OF LUCK</code>", parse_mode="HTML")
+        return
 
-if __name__ == "__main__":
-    main()
+    p1 = find_user(args[0])
+    p2 = find_user(args[1])
+    amt = int(args[2])
+    gtype = " ".join(args[3:]) if len(args) > 3 else "FULL"
+
+    if not p1 or not p2:
+        await update.message.reply_text("❌ दोनों में से कोई एक खिलाड़ी डेटाबेस में नहीं मिला।")
+        return
+    if p1["balance"] < amt:
+        await update.message.reply_text(f"⚠️ <b>{p1['name']}</b> के पास पर्याप्त बैलेंस नहीं है (मौजूदा: ₹{p1['balance']})।", parse_mode="HTML")
+        return
+    if p2["balance"] < amt:
+        await update.message.reply_text(f"⚠️ <b>{p2['name']}</b> के पास पर्याप्त बैलेंस नहीं है (मौजूदा: ₹{p2['balance']})।", parse_mode="HTML")
+        return
+
+    cursor.execute("UPDATE users SET balance = balance - ?, matches = matches + 1 WHERE id = ?", (amt, p1["id"]))
+    cursor.execute("UPDATE users SET balance = balance - ?, matches = matches + 1 WHERE id = ?", (amt, p2["id"]))
+    cursor.execute(
+        "INSERT INTO tables (p1_id, p1_name, p1_user, p2_id, p2_name, p2_user, amount, game_type, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')",
+        (p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gtype)
+    )
+    tid = cursor.lastrowid
+    conn.commit()
+
+    await update.message.reply_text(
