@@ -4,7 +4,7 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
-TOKEN = "9149977876:AAER77i-WAzisttO_LqsNiSwrzDoMJaA_ls"
+TOKEN = "9149977876:AAFZM-39e6XXVHZJ0sxJah9SaEvIBLNp6mk"
 ADMIN_IDS = [8783427206]
 COMM = 5
 IST = timezone(timedelta(hours=5, minutes=30))
