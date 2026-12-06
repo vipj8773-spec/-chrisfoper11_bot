@@ -281,3 +281,30 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
       await update.message.reply_text("❌ टेबल या खिलाड़ी नहीं मिला।")
   except:
     await update.message.reply_text("फॉर्मेट: `/win 1 @MOHD`", parse_mode="Markdown")
+import time
+import traceback
+
+
+def main():
+  threading.Thread(target=run_web_server, daemon=True).start()
+  while True:
+    try:
+      print("=== BOT STARTING NOW ===", flush=True)
+      app = Application.builder().token(TOKEN).build()
+      app.add_handler(CommandHandler("start", start_cmd))
+      app.add_handler(CommandHandler("pin", set_pin))
+      app.add_handler(CommandHandler("addbal", add_bal))
+      app.add_handler(CommandHandler("minusbal", minus_bal))
+      app.add_handler(CommandHandler("table", create_table))
+      app.add_handler(CommandHandler("active", active_cmd))
+      app.add_handler(CommandHandler("win", win_cmd))
+      app.add_handler(CallbackQueryHandler(btn_click))
+      app.run_polling()
+    except Exception as e:
+      print("!!! ASLI ERROR YE HAI !!!", flush=True)
+      traceback.print_exc()
+      time.sleep(15)
+
+
+if __name__ == "__main__":
+  main()
