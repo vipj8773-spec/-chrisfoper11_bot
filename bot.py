@@ -25,8 +25,7 @@ def today_str():
     return datetime.now(IST).strftime("%Y-%m-%d")
 
 def next_table_no():
-    td = today_str()
-    c.execute("SELECT MAX(t_no) FROM tables WHERE t_date=?", (td,))
+    c.execute("SELECT MAX(t_no) FROM tables WHERE t_date=?", (today_str(),))
     m = c.fetchone()[0]
     return (m + 1) if m else 1
 
@@ -69,36 +68,39 @@ async def update_pinned_list(bot, chat_id):
         if res:
             await bot.edit_message_text(chat_id=chat_id, message_id=int(res[0]), text=txt, parse_mode="HTML")
             return
-    except Exception:
-        pass
+    except Exception: pass
     try:
         m = await bot.send_message(chat_id=chat_id, text=txt, parse_mode="HTML")
         await bot.pin_chat_message(chat_id=chat_id, message_id=m.message_id, disable_notification=True)
         c.execute("REPLACE INTO settings (k, v) VALUES (?, ?)", (f"pin_{chat_id}", str(m.message_id)))
         conn.commit()
-    except Exception:
-        pass
+    except Exception: pass
 
 def card(d):
     return f"🪪 <b>{d['name']}'s INFO</b>\n\n💠 <b>Balance:</b> ₹{d['bal']}\n📊 <b>Stats:</b> {d['m']} matches | 🏆 {d['w']} wins | ❌ {d['l']} losses\n👤 <b>Username:</b> {d['username']}\n🆔 <b>User ID:</b> <code>{d['id']}</code>\n🔐 <b>PIN:</b> {d['pin']}"
 
 def table_text(t_no, p1_n, p2_n, amt, gtype, win_p=0, cancelled=False):
-    p1_mark = " ✅" if win_p == 1 else ""
-    p2_mark = " ✅" if win_p == 2 else ""
-    footer = "\n\n❌ <b>TABLE CANCELLED</b>" if cancelled else ""
-    return f"<b>TABLE NO {t_no}</b>\n\n(1). {p1_n}{p1_mark}\n\n(2). {p2_n}{p2_mark}\n\n<b>₹{amt}</b> 🎲 <b>{gtype}</b>{footer}"
+    p1_m = " ✅" if win_p == 1 else ""
+    p2_m = " ✅" if win_p == 2 else ""
+    ft = "\n\n❌ <b>CANCELLED</b>" if cancelled else ""
+    return f"<b>TABLE NO {t_no}</b>\n\n(1). {p1_n}{p1_m}\n\n(2). {p2_n}{p2_m}\n\n<b>₹{amt}</b> 🎲 <b>{gtype}</b>{ft}"
 
 def table_kb(uid):
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
-        [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
-    ])
+    try:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1", api_kwargs={"style": "primary"}), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2", api_kwargs={"style": "primary"})],
+            [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}", api_kwargs={"style": "danger"})]
+        ])
+    except Exception:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
+            [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
+        ])
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user; d = get_u(u.id, u.first_name, u.username)
     if update.effective_chat.type == "private":
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]])
-        await update.message.reply_text(card(d), parse_mode="HTML", reply_markup=kb)
+        await update.message.reply_text(card(d), parse_mode="HTML", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]]))
     else:
         await update.message.reply_text("बैलेंस देखने के लिए पर्सनल (DM) में /start भेजें।")
 
@@ -157,96 +159,10 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS: return
     args = context.args
     if len(args) < 3 or not args[2].isdigit():
-        return await update.message.reply_text("⚠️ लिखें: <code>/new @user1 @user2 200 1goti</code>", parse_mode="HTML")
+        return await update.message.reply_text("⚠️ लिखें: <code>/new @user1 @user2 100 full</code>", parse_mode="HTML")
     p1, p2, amt, gt = find_u(args[0]), find_u(args[1]), int(args[2]), (" ".join(args[3:]) if len(args) > 3 else "full")
     if not p1 or not p2: return await update.message.reply_text("❌ खिलाड़ी नहीं मिला।")
     if p1["bal"] < amt or p2["bal"] < amt: return await update.message.reply_text("⚠️ किसी खिलाड़ी का बैलेंस कम है!")
     t_no, td, cid = next_table_no(), today_str(), update.effective_chat.id
     c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
     c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
-    c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
-    uid = c.lastrowid; conn.commit()
-    try: await update.message.delete()
-    except Exception: pass
-    sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
-    c.execute("UPDATE tables SET msg_id=? WHERE uid=?", (sent.message_id, uid)); conn.commit()
-    await update_pinned_list(context.bot, cid)
-
-async def process_win(bot, t, ch):
-    prize = (t[11] * 2) - int((t[11] * 2 * COMM) / 100)
-    wid, lid = (t[5], t[8]) if ch == 1 else (t[8], t[5])
-    c.execute("UPDATE users SET balance=balance+?, wins=wins+1 WHERE id=?", (prize, wid))
-    c.execute("UPDATE users SET losses=losses+1 WHERE id=?", (lid,))
-    c.execute("UPDATE tables SET status='DONE' WHERE uid=?", (t[0],)); conn.commit()
-    try: await bot.edit_message_text(chat_id=t[3], message_id=t[4], text=table_text(t[1], t[6], t[9], t[11], t[12], win_p=ch), parse_mode="HTML")
-    except Exception: pass
-    await update_pinned_list(bot, t[3])
-
-async def process_cancel(bot, t):
-    c.execute("UPDATE users SET balance=balance+?, matches=MAX(0,matches-1) WHERE id=?", (t[11], t[5]))
-    c.execute("UPDATE users SET balance=balance+?, matches=MAX(0,matches-1) WHERE id=?", (t[11], t[8]))
-    c.execute("UPDATE tables SET status='CANCELLED' WHERE uid=?", (t[0],)); conn.commit()
-    try: await bot.edit_message_text(chat_id=t[3], message_id=t[4], text=table_text(t[1], t[6], t[9], t[11], t[12], cancelled=True), parse_mode="HTML")
-    except Exception: pass
-    await update_pinned_list(bot, t[3])
-
-async def cb_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query; data = q.data
-    if data == "ref":
-        d = get_u(q.from_user.id, q.from_user.first_name, q.from_user.username)
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]])
-        try: await q.edit_message_text(card(d), parse_mode="HTML", reply_markup=kb); await q.answer("अपडेट! ✅")
-        except: await q.answer("अपडेटेड है।")
-        return
-    if q.from_user.id not in ADMIN_IDS:
-        return await q.answer("⚠️ केवल Admin ही यह बटन दबा सकते हैं!", show_alert=True)
-    parts = data.split("_")
-    c.execute("SELECT * FROM tables WHERE uid=? AND status='ACTIVE'", (int(parts[1]),))
-    t = c.fetchone()
-    if not t: return await q.answer("यह टेबल पहले ही बंद हो चुकी है।", show_alert=True)
-    if parts[0] == "tw":
-        await process_win(context.bot, t, int(parts[2]))
-        await q.answer("Winner अपडेट हो गया! ✅")
-    elif parts[0] == "tc":
-        await process_cancel(context.bot, t)
-        await q.answer("Table कैंसल और पैसे वापस! ↩️")
-
-async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS: return
-    args = context.args
-    if len(args) < 2 or not args[0].isdigit() or args[1] not in ["1", "2"]:
-        return await update.message.reply_text("⚠️ लिखें: <code>/win 1 1</code>", parse_mode="HTML")
-    c.execute("SELECT * FROM tables WHERE t_no=? AND t_date=? AND status='ACTIVE'", (int(args[0]), today_str()))
-    t = c.fetchone()
-    if not t: return await update.message.reply_text("❌ आज की यह एक्टिव टेबल नहीं मिली।")
-    await process_win(context.bot, t, int(args[1]))
-
-async def del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS: return
-    if not context.args or not context.args[0].isdigit(): return await update.message.reply_text("⚠️ लिखें: <code>/del 1</code>", parse_mode="HTML")
-    c.execute("SELECT * FROM tables WHERE t_no=? AND t_date=? AND status='ACTIVE'", (int(context.args[0]), today_str()))
-    t = c.fetchone()
-    if not t: return await update.message.reply_text("❌ आज की यह एक्टिव टेबल नहीं मिली।")
-    await process_cancel(context.bot, t)
-
-async def active_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS: return
-    c.execute("SELECT t_no, p1_n, p2_n, amt, gtype FROM tables WHERE status='ACTIVE' AND t_date=?", (today_str(),))
-    rows = c.fetchall()
-    if not rows: return await update.message.reply_text("📭 अभी कोई एक्टिव टेबल नहीं है।")
-    msg = "🔥 <b>ACTIVE TABLES:</b>\n\n" + "\n".join([f"🎲 <b>TABLE NO {r[0]}</b> — ₹{r[3]} ({r[4]})\n(1). {r[1]} vs (2). {r[2]}\n" for r in rows])
-    await update.message.reply_text(msg, parse_mode="HTML")
-
-def main():
-    threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 10000))), Web).serve_forever(), daemon=True).start()
-    tok = TOKEN if "यहाँ_" not in TOKEN else (os.environ.get("BOT_TOKEN") or "")
-    app = Application.builder().token(tok.strip()).build()
-    for cmd, fn in [("start", start), ("pin", pin_cmd), ("add", add_b), ("cut", cut_b), ("minus", cut_b), ("info", info), ("bal", info), ("new", new_t), ("active", active_t), ("tables", active_t), ("win", win_cmd), ("del", del_cmd), ("cancel", del_cmd)]:
-        app.add_handler(CommandHandler(cmd, fn))
-    app.add_handler(CallbackQueryHandler(cb_handler))
-    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, auto_save))
-    app.run_polling(drop_pending_updates=True)
-
-if __name__ == "__main__": 
-    main()
-    main()
