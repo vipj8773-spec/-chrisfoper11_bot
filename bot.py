@@ -1,12 +1,30 @@
 import os
 import sqlite3
+import threading
+import traceback
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
 # यहाँ अपनी टेलीग्राम User ID डालें
 ADMIN_IDS = [8783427206]
 
-# स्थायी डेटाबेस (SQLite) सेटअप ताकि रीस्टार्ट पर डेटा न उड़े
+# Render Web Service को चालू रखने के लिए डमी वेब सर्वर
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+
+    def log_message(self, format, *args):
+        pass
+
+def start_web_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    server.serve_forever()
+
+# स्थायी डेटाबेस (SQLite)
 conn = sqlite3.connect("bot_database.db", check_same_thread=False)
 cursor = conn.cursor()
 cursor.execute("""
@@ -84,7 +102,6 @@ def build_profile_text(data):
 def get_refresh_keyboard():
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="refresh_profile")]])
 
-# 1. /start कमांड
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     data = get_or_create_user(user.id, user.first_name, user.username)
@@ -98,7 +115,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.message.reply_text(f"नमस्ते {user.first_name}! अपना प्रोफाइल और बैलेंस देखने के लिए मुझे पर्सनल (DM) में /start भेजें।")
 
-# 2. REFRESH बटन
 async def refresh_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
@@ -114,12 +130,10 @@ async def refresh_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         await query.answer("पहले से अपडेटेड है।")
 
-# 3. /pin कमांड (यूज़र खुद अपना PIN सेट कर सकता है और Admin किसी का भी PIN सेट/रीसेट कर सकता है)
 async def set_pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     args = context.args
 
-    # केस A: Admin किसी दूसरे यूज़र का PIN सेट/रीसेट कर रहा है -> /pin @username 1234 या Reply करके /pin 1234
     if user.id in ADMIN_IDS and (update.message.reply_to_message or len(args) >= 2):
         if update.message.reply_to_message:
             if not args:
@@ -146,7 +160,6 @@ async def set_pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # केस B: कोई भी यूज़र अपना खुद का PIN सेट कर रहा है -> /pin 1234
     if not args:
         await update.message.reply_text(
             "🔐 <b>अपना PIN सेट करने के लिए लिखें:</b>\n<code>/pin 1234</code> (4 से 6 अंकों का नंबर)",
@@ -159,14 +172,13 @@ async def set_pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⚠️ PIN केवल 4 से 6 अंकों का नंबर होना चाहिए (जैसे: <code>/pin 1234</code>)", parse_mode="HTML")
         return
 
-    data = get_or_create_user(user.id, user.first_name, user.username)
+    get_or_create_user(user.id, user.first_name, user.username)
     update_user_field(user.id, "pin", new_pin)
     await update.message.reply_text(
         f"✅ आपका नया PIN <code>{new_pin}</code> सेट हो गया है!\nअब पर्सनल में /start या REFRESH दबाकर देख सकते हैं।",
         parse_mode="HTML"
     )
 
-# यूज़र और अमाउंट निकालने का कॉमन फंक्शन
 def parse_target_and_amount(update: Update, args):
     if update.message.reply_to_message:
         if not args or not args[0].isdigit():
@@ -187,7 +199,6 @@ def parse_target_and_amount(update: Update, args):
 
     return None, None, "⚠️ तरीका: <code>/add @username 500</code> या <code>/add Neha 500</code> या Reply करके <code>/add 500</code>"
 
-# 4. बैलेंस जोड़ना (/add)
 async def add_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -205,7 +216,6 @@ async def add_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="HTML"
     )
 
-# 5. बैलेंस काटना (/cut या /minus)
 async def cut_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -223,7 +233,6 @@ async def cut_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="HTML"
     )
 
-# 6. किसी का भी प्रोफाइल/बैलेंस चेक करना (/info या /bal)
 async def check_info(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
         return
@@ -244,10 +253,10 @@ async def check_info(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(build_profile_text(data), parse_mode="HTML")
 
 def main():
-    TOKEN = os.environ.get("BOT_TOKEN")
-    app = Application.builder().token(TOKEN).build()
+    # पहले वेब सर्वर को बैकग्राउंड में चालू करें ताकि Render पोर्ट डिटेक्ट कर सके
+    threading.Thread(target=start_web_server, daemon=True).start()
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("pin", set_pin))
-    app.add_handler(CommandHandler("add", add_balance))
-    app.add_handler(CommandHandler(["cut", "minus"], cut_balance))
+    try:
+        TOKEN = os.environ.get("BOT_TOKEN") or os.environ.get("TOKEN")
+        if not TOKEN:
+            print("ERROR: BOT_TOKEN नहीं मिला!")
