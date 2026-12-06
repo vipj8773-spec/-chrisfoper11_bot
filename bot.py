@@ -60,7 +60,7 @@ async def update_pinned_list(bot, chat_id):
     if not chat_id or chat_id > 0: return
     c.execute("SELECT name, username, balance FROM users WHERE balance > 0 ORDER BY balance DESC")
     rows = c.fetchall()
-    lines = [f"• {r[0]} ({r[1]}): <b>₹{r[2]}</b>" for r in rows] if rows else ["• अभी किसी के पास बैलेंस नहीं है।"]
+    lines = [f"• {r[1] if r[1] != 'Not Set' else r[0]}: <b>₹{r[2]}</b>" for r in rows] if rows else ["• अभी किसी के पास बैलेंस नहीं है।"]
     txt = "📋 <b>GROUP BALANCE CHECKLIST</b>\n\n" + "\n".join(lines)
     c.execute("SELECT v FROM settings WHERE k=?", (f"pin_{chat_id}",))
     res = c.fetchone()
