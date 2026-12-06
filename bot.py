@@ -175,6 +175,8 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await res_process(context, t[0], "2")
     except:
         await update.message.reply_text("❌ Error: सही कमांड लिखें")
+async def start(update: Update, context):
+    await update.message.reply_text("नमस्ते! बॉट चालू हो गया है।")
 if __name__ == "__main__":
     threading.Thread(target=run_web_server, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
