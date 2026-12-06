@@ -1,242 +1,155 @@
-import os
-import sqlite3
-import threading
+import os, sqlite3, threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
-# यहाँ अपनी टेलीग्राम User ID डालें
 ADMIN_IDS = [8783427206]
+COMM = 5  # कमीशन % (0 रखें अगर कमीशन नहीं काटना है)
 
-# विनिंग पर कमीशन प्रतिशत (0 रखेंगे तो पूरा डबल मिलेगा, 5 रखेंगे तो 5% कमीशन कटेगा)
-COMMISSION_PERCENT = 5
-
-class HealthCheck(BaseHTTPRequestHandler):
+class Web(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"OK")
-    def log_message(self, *args):
-        pass
-
-def run_web():
-    port = int(os.environ.get("PORT", 10000))
-    HTTPServer(("0.0.0.0", port), HealthCheck).serve_forever()
+        self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
+    def log_message(self, *a): pass
 
 conn = sqlite3.connect("bot_database.db", check_same_thread=False)
-cursor = conn.cursor()
-
-# यूज़र्स की टेबल
-cursor.execute("""
-    CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY,
-        name TEXT,
-        username TEXT,
-        balance INTEGER DEFAULT 0,
-        matches INTEGER DEFAULT 0,
-        wins INTEGER DEFAULT 0,
-        losses INTEGER DEFAULT 0,
-        pin TEXT DEFAULT 'Not Set'
-    )
-""")
-
-# एक्टिव गेम्स / टेबल्स की टेबल
-cursor.execute("""
-    CREATE TABLE IF NOT EXISTS tables (
-        table_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        p1_id INTEGER,
-        p1_name TEXT,
-        p1_user TEXT,
-        p2_id INTEGER,
-        p2_name TEXT,
-        p2_user TEXT,
-        amount INTEGER,
-        game_type TEXT,
-        status TEXT DEFAULT 'ACTIVE'
-    )
-""")
+c = conn.cursor()
+c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, username TEXT, balance INTEGER DEFAULT 0, matches INTEGER DEFAULT 0, wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, pin TEXT DEFAULT 'Not Set')")
+c.execute("CREATE TABLE IF NOT EXISTS tables (id INTEGER PRIMARY KEY AUTOINCREMENT, p1_id INT, p1_n TEXT, p1_u TEXT, p2_id INT, p2_n TEXT, p2_u TEXT, amt INT, gtype TEXT, status TEXT DEFAULT 'ACTIVE')")
 conn.commit()
 
-def get_user(uid, name="User", username=None):
-    cursor.execute("SELECT * FROM users WHERE id = ?", (uid,))
-    r = cursor.fetchone()
-    uname = f"@{username}" if username else "Not Set"
+def get_u(uid, name="User", uname=None):
+    c.execute("SELECT * FROM users WHERE id=?", (uid,))
+    r = c.fetchone()
+    un = f"@{uname}" if uname else "Not Set"
     if not r:
-        cursor.execute("INSERT INTO users VALUES (?, ?, ?, 0, 0, 0, 0, 'Not Set')", (uid, name or "User", uname))
-        conn.commit()
+        c.execute("INSERT INTO users VALUES (?,?,?,0,0,0,0,'Not Set')", (uid, name or "User", un))
     else:
-        cursor.execute("UPDATE users SET name = ?, username = ? WHERE id = ?", (name or r[1], uname if username else r[2], uid))
-        conn.commit()
-    cursor.execute("SELECT * FROM users WHERE id = ?", (uid,))
-    r = cursor.fetchone()
-    return {"id": r[0], "name": r[1], "username": r[2], "balance": r[3], "matches": r[4], "wins": r[5], "losses": r[6], "pin": r[7]}
+        c.execute("UPDATE users SET name=?, username=? WHERE id=?", (name or r[1], un if uname else r[2], uid))
+    conn.commit()
+    c.execute("SELECT * FROM users WHERE id=?", (uid,))
+    r = c.fetchone()
+    return {"id": r[0], "name": r[1], "username": r[2], "bal": r[3], "m": r[4], "w": r[5], "l": r[6], "pin": r[7]}
 
-async def auto_save_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def auto_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user and not update.effective_user.is_bot:
-        u = update.effective_user
-        get_user(u.id, u.first_name, u.username)
+        u = update.effective_user; get_u(u.id, u.first_name, u.username)
 
-def find_user(q):
+def find_u(q):
     q = q.strip().lower()
-    if q.isdigit():
-        return get_user(int(q), f"User {q}")
+    if q.isdigit(): return get_u(int(q), f"User {q}")
     cq = q.lstrip("@")
-    cursor.execute("SELECT * FROM users")
-    for r in cursor.fetchall():
+    c.execute("SELECT * FROM users")
+    for r in c.fetchall():
         if cq in [(r[2] or "").lstrip("@").lower(), (r[1] or "").lower()] or cq in (r[1] or "").lower():
-            return {"id": r[0], "name": r[1], "username": r[2], "balance": r[3], "matches": r[4], "wins": r[5], "losses": r[6], "pin": r[7]}
+            return {"id": r[0], "name": r[1], "username": r[2], "bal": r[3], "m": r[4], "w": r[5], "l": r[6], "pin": r[7]}
     return None
 
-def card_text(d):
-    return (
-        f"🪪 <b>{d['name']}'s INFO</b>\n\n"
-        f"💠 <b>Balance:</b> ₹{d['balance']}\n"
-        f"📊 <b>Stats:</b> {d['matches']} matches | 🏆 {d['wins']} wins | ❌ {d['losses']} losses\n"
-        f"👤 <b>Username:</b> {d['username']}\n"
-        f"🆔 <b>User ID:</b> <code>{d['id']}</code>\n"
-        f"🔐 <b>PIN:</b> {d['pin']}"
-    )
+def card(d):
+    return f"🪪 <b>{d['name']}'s INFO</b>\n\n💠 <b>Balance:</b> ₹{d['bal']}\n📊 <b>Stats:</b> {d['m']} matches | 🏆 {d['w']} wins | ❌ {d['l']} losses\n👤 <b>Username:</b> {d['username']}\n🆔 <b>User ID:</b> <code>{d['id']}</code>\n🔐 <b>PIN:</b> {d['pin']}"
 
 def kb():
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]])
 
-# 1. /start (पर्सनल में कार्ड और ग्रुप में मैसेज)
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    u = update.effective_user
-    d = get_user(u.id, u.first_name, u.username)
+    u = update.effective_user; d = get_u(u.id, u.first_name, u.username)
     if update.effective_chat.type == "private":
-        await update.message.reply_text(card_text(d), parse_mode="HTML", reply_markup=kb())
+        await update.message.reply_text(card(d), parse_mode="HTML", reply_markup=kb())
     else:
-        await update.message.reply_text("अपना बैलेंस और कार्ड देखने के लिए मुझे पर्सनल (DM) में /start भेजें।")
+        await update.message.reply_text("बैलेंस देखने के लिए पर्सनल (DM) में /start भेजें।")
 
-# 2. REFRESH बटन
-async def refresh(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    d = get_user(q.from_user.id, q.from_user.first_name, q.from_user.username)
-    try:
-        await q.edit_message_text(card_text(d), parse_mode="HTML", reply_markup=kb())
-        await q.answer("अपडेट हो गया! ✅")
-    except Exception:
-        await q.answer("पहले से अपडेटेड है।")
+async def ref(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query; d = get_u(q.from_user.id, q.from_user.first_name, q.from_user.username)
+    try: await q.edit_message_text(card(d), parse_mode="HTML", reply_markup=kb()); await q.answer("अपडेट! ✅")
+    except: await q.answer("अपडेटेड है।")
 
-# 3. /pin कमांड
-async def pin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    u = update.effective_user
-    args = context.args
+async def pin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    u, args = update.effective_user, context.args
     if u.id in ADMIN_IDS and (update.message.reply_to_message or len(args) >= 2):
         if update.message.reply_to_message:
-            t = update.message.reply_to_message.from_user
-            td = get_user(t.id, t.first_name, t.username)
-            np = args[0] if args else ""
+            t = update.message.reply_to_message.from_user; td = get_u(t.id, t.first_name, t.username); np = args[0] if args else ""
         else:
-            np = args[-1]
-            td = find_user(" ".join(args[:-1]))
-            if not td:
-                await update.message.reply_text("❌ यूज़र नहीं मिला।")
-                return
-        if not np.isdigit() or not (4 <= len(np) <= 6):
-            await update.message.reply_text("⚠️ PIN 4-6 अंकों का नंबर होना चाहिए।")
-            return
-        cursor.execute("UPDATE users SET pin = ? WHERE id = ?", (np, td["id"]))
-        conn.commit()
-        await update.message.reply_text(f"🔐 <b>{td['name']}</b> का नया PIN <code>{np}</code> सेट हो गया।", parse_mode="HTML")
-        return
-
+            np = args[-1]; td = find_u(" ".join(args[:-1]))
+            if not td: return await update.message.reply_text("❌ यूज़र नहीं मिला।")
+        if not np.isdigit() or not (4 <= len(np) <= 6): return await update.message.reply_text("⚠️ PIN 4-6 अंक लिखें।")
+        c.execute("UPDATE users SET pin=? WHERE id=?", (np, td["id"])); conn.commit()
+        return await update.message.reply_text(f"🔐 <b>{td['name']}</b> का PIN <code>{np}</code> सेट हुआ।", parse_mode="HTML")
     if not args or not args[0].isdigit() or not (4 <= len(args[0]) <= 6):
-        await update.message.reply_text("⚠️ लिखें: <code>/pin 1234</code> (4-6 अंक)", parse_mode="HTML")
-        return
-    get_user(u.id, u.first_name, u.username)
-    cursor.execute("UPDATE users SET pin = ? WHERE id = ?", (args[0], u.id))
-    conn.commit()
+        return await update.message.reply_text("⚠️ लिखें: <code>/pin 1234</code>", parse_mode="HTML")
+    get_u(u.id, u.first_name, u.username); c.execute("UPDATE users SET pin=? WHERE id=?", (args[0], u.id)); conn.commit()
     await update.message.reply_text(f"✅ आपका नया PIN <code>{args[0]}</code> सेट हो गया!", parse_mode="HTML")
 
-def parse_amt(update: Update, args):
+def p_amt(update, args):
     if update.message.reply_to_message:
-        if not args or not args[0].isdigit():
-            return None, None, "⚠️ लिखें: <code>/add 500</code>"
-        t = update.message.reply_to_message.from_user
-        return get_user(t.id, t.first_name, t.username), int(args[0]), None
+        if not args or not args[0].isdigit(): return None, None, "⚠️ लिखें: <code>/add 500</code>"
+        t = update.message.reply_to_message.from_user; return get_u(t.id, t.first_name, t.username), int(args[0]), None
     if len(args) >= 2 and args[-1].isdigit():
-        d = find_user(" ".join(args[:-1]))
-        if not d:
-            return None, None, "❌ यूज़र नहीं मिला (उनके मैसेज पर Reply करके /add लिखें)।"
-        return d, int(args[-1]), None
-    return None, None, "⚠️ तरीका: <code>/add @username 500</code> या Reply करके <code>/add 500</code>"
+        d = find_u(" ".join(args[:-1]))
+        return (d, int(args[-1]), None) if d else (None, None, "❌ यूज़र नहीं मिला।")
+    return None, None, "⚠️ तरीका: <code>/add @username 500</code>"
 
-# 4. /add बैलेंस जोड़ना
-async def add_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS:
-        return
-    d, amt, err = parse_amt(update, context.args)
-    if err:
-        await update.message.reply_text(err, parse_mode="HTML")
-        return
-    nb = d["balance"] + amt
-    cursor.execute("UPDATE users SET balance = ? WHERE id = ?", (nb, d["id"]))
-    conn.commit()
-    await update.message.reply_text(f"✅ <b>{d['name']}</b> के खाते में ₹{amt} जोड़े गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
+async def add_b(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    d, amt, err = p_amt(update, context.args)
+    if err: return await update.message.reply_text(err, parse_mode="HTML")
+    nb = d["bal"] + amt; c.execute("UPDATE users SET balance=? WHERE id=?", (nb, d["id"])); conn.commit()
+    await update.message.reply_text(f"✅ <b>{d['name']}</b> में ₹{amt} जोड़े गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
 
-# 5. /minus या /cut बैलेंस काटना
-async def cut_bal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS:
-        return
-    d, amt, err = parse_amt(update, context.args)
-    if err:
-        await update.message.reply_text(err, parse_mode="HTML")
-        return
-    nb = max(0, d["balance"] - amt)
-    cursor.execute("UPDATE users SET balance = ? WHERE id = ?", (nb, d["id"]))
-    conn.commit()
-    await update.message.reply_text(f"🔻 <b>{d['name']}</b> के खाते से ₹{amt} काटे गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
+async def cut_b(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    d, amt, err = p_amt(update, context.args)
+    if err: return await update.message.reply_text(err, parse_mode="HTML")
+    nb = max(0, d["bal"] - amt); c.execute("UPDATE users SET balance=? WHERE id=?", (nb, d["id"])); conn.commit()
+    await update.message.reply_text(f"🔻 <b>{d['name']}</b> से ₹{amt} काटे गए।\n💰 नया बैलेंस: <b>₹{nb}</b>", parse_mode="HTML")
 
-# 6. /info या /bal किसी का कार्ड देखना
-async def info_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS:
-        return
+async def info(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
     if update.message.reply_to_message:
-        t = update.message.reply_to_message.from_user
-        d = get_user(t.id, t.first_name, t.username)
+        t = update.message.reply_to_message.from_user; d = get_u(t.id, t.first_name, t.username)
     elif context.args:
-        d = find_user(" ".join(context.args))
-        if not d:
-            await update.message.reply_text("❌ यूज़र नहीं मिला।")
-            return
-    else:
-        await update.message.reply_text("⚠️ लिखें: <code>/info @username</code>", parse_mode="HTML")
-        return
-    await update.message.reply_text(card_text(d), parse_mode="HTML")
+        d = find_u(" ".join(context.args))
+        if not d: return await update.message.reply_text("❌ यूज़र नहीं मिला।")
+    else: return await update.message.reply_text("⚠️ लिखें: <code>/info @username</code>", parse_mode="HTML")
+    await update.message.reply_text(card(d), parse_mode="HTML")
 
-# 7. /new नया टेबल लगाना (/new @user1 @user2 100 FuLL BEST OF LUCK)
-async def new_table(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id not in ADMIN_IDS:
-        return
+async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
     args = context.args
     if len(args) < 3 or not args[2].isdigit():
-        await update.message.reply_text("⚠️ तरीका:\n<code>/new @user1 @user2 100 FuLL BEST OF LUCK</code>", parse_mode="HTML")
-        return
+        return await update.message.reply_text("⚠️ लिखें: <code>/new @user1 @user2 100 FULL</code>", parse_mode="HTML")
+    p1, p2, amt, gt = find_u(args[0]), find_u(args[1]), int(args[2]), (" ".join(args[3:]) if len(args) > 3 else "FULL")
+    if not p1 or not p2: return await update.message.reply_text("❌ खिलाड़ी नहीं मिला।")
+    if p1["bal"] < amt or p2["bal"] < amt: return await update.message.reply_text("⚠️ किसी खिलाड़ी का बैलेंस कम है!")
+    c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
+    c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
+    c.execute("INSERT INTO tables (p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,?,?,?,?,?)", (p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
+    tid = c.lastrowid; conn.commit()
+    await update.message.reply_text(f"🎲 <b>TABLE #{tid} CONFIRMED!</b>\n\n1️⃣ {p1['name']} ({args[0]})\n2️⃣ {p2['name']} ({args[1]})\n💰 ₹{amt} | {gt}\n\n🏆 विनर: <code>/win {tid} 1</code> या <code>2</code>\n🗑️ डिलीट: <code>/del {tid}</code>", parse_mode="HTML")
 
-    p1 = find_user(args[0])
-    p2 = find_user(args[1])
-    amt = int(args[2])
-    gtype = " ".join(args[3:]) if len(args) > 3 else "FULL"
+async def active_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    c.execute("SELECT id,p1_n,p1_u,p2_n,p2_u,amt,gtype FROM tables WHERE status='ACTIVE'")
+    rows = c.fetchall()
+    if not rows: return await update.message.reply_text("📭 कोई एक्टिव टेबल नहीं है।")
+    msg = "🔥 <b>ACTIVE TABLES:</b>\n\n" + "\n".join([f"🆔 <b>#{r[0]}</b> — ₹{r[5]} ({r[6]})\n1️⃣ {r[1]} ({r[2]})\n2️⃣ {r[3]} ({r[4]})\n" for r in rows])
+    await update.message.reply_text(msg, parse_mode="HTML")
 
-    if not p1 or not p2:
-        await update.message.reply_text("❌ दोनों में से कोई एक खिलाड़ी डेटाबेस में नहीं मिला।")
-        return
-    if p1["balance"] < amt:
-        await update.message.reply_text(f"⚠️ <b>{p1['name']}</b> के पास पर्याप्त बैलेंस नहीं है (मौजूदा: ₹{p1['balance']})।", parse_mode="HTML")
-        return
-    if p2["balance"] < amt:
-        await update.message.reply_text(f"⚠️ <b>{p2['name']}</b> के पास पर्याप्त बैलेंस नहीं है (मौजूदा: ₹{p2['balance']})।", parse_mode="HTML")
-        return
+async def win_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    args = context.args
+    if len(args) < 2 or not args[0].isdigit() or args[1] not in ["1", "2"]:
+        return await update.message.reply_text("⚠️ लिखें: <code>/win 28 1</code>", parse_mode="HTML")
+    tid, ch = int(args[0]), args[1]
+    c.execute("SELECT * FROM tables WHERE id=? AND status='ACTIVE'", (tid,))
+    t = c.fetchone()
+    if not t: return await update.message.reply_text(f"❌ Table #{tid} नहीं मिली।")
+    prize = (t[7] * 2) - int((t[7] * 2 * COMM) / 100)
+    wid, wn, wu, lid = (t[1], t[2], t[3], t[4]) if ch == "1" else (t[4], t[5], t[6], t[1])
+    c.execute("UPDATE users SET balance=balance+?, wins=wins+1 WHERE id=?", (prize, wid))
+    c.execute("UPDATE users SET losses=losses+1 WHERE id=?", (lid,))
+    c.execute("UPDATE tables SET status='DONE' WHERE id=?", (tid,)); conn.commit()
+    await update.message.reply_text(f"🏆 <b>WINNER (Table #{tid}):</b> {wn} ({wu})\n💰 <b>Added:</b> ₹{prize}", parse_mode="HTML")
 
-    cursor.execute("UPDATE users SET balance = balance - ?, matches = matches + 1 WHERE id = ?", (amt, p1["id"]))
-    cursor.execute("UPDATE users SET balance = balance - ?, matches = matches + 1 WHERE id = ?", (amt, p2["id"]))
-    cursor.execute(
-        "INSERT INTO tables (p1_id, p1_name, p1_user, p2_id, p2_name, p2_user, amount, game_type, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')",
-        (p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gtype)
-    )
-    tid = cursor.lastrowid
-    conn.commit()
-
-    await update.message.reply_text(
+async def del_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS: return
+    if not context.args or not context.args[0].isdigit(): return await update.message.reply_text("⚠️ लिखें: <code>/del 28</code>", parse_mode="HTML")
+    tid = int(context.args[0])
