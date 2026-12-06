@@ -3,14 +3,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import sqlite3
 import threading
+import time
+import traceback
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-# अपना बॉट टोकन यहाँ डालें
 TOKEN = "YOUR_BOT_TOKEN_HERE"
 ADMIN_IDS = [8783427296]
 
-# --- Render Web Service को चालू रखने के लिए छोटा सर्वर ---
+
 class KeepAliveHandler(BaseHTTPRequestHandler):
 
   def do_GET(self):
@@ -21,14 +22,11 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
 
 def run_web_server():
   port = int(os.environ.get("PORT", 8080))
-  server = HTTPServer(("0.0.0.0", port), KeepAliveHandler)
-  server.serve_forever()
+  HTTPServer(("0.0.0.0", port), KeepAliveHandler).serve_forever()
 
 
-# --- Database Setup ---
 conn = sqlite3.connect("sk_club.db", check_same_thread=False)
 cursor = conn.cursor()
-
 cursor.execute(
     "CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, username"
     " TEXT, first_name TEXT, balance INTEGER DEFAULT 0, matches INTEGER DEFAULT"
@@ -80,7 +78,6 @@ def next_t_no():
   return 1 if res is None else res + 1
 
 
-# --- Bot Commands ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
   data = reg_user(update.effective_user)
   if update.effective_chat.type != "private":
@@ -281,30 +278,9 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
       await update.message.reply_text("❌ टेबल या खिलाड़ी नहीं मिला।")
   except:
     await update.message.reply_text("फॉर्मेट: `/win 1 @MOHD`", parse_mode="Markdown")
-import time
-import traceback
 
 
-def main():
-  threading.Thread(target=run_web_server, daemon=True).start()
-  while True:
-    try:
-      print("=== BOT STARTING NOW ===", flush=True)
-      app = Application.builder().token(TOKEN).build()
-      app.add_handler(CommandHandler("start", start_cmd))
-      app.add_handler(CommandHandler("pin", set_pin))
-      app.add_handler(CommandHandler("addbal", add_bal))
-      app.add_handler(CommandHandler("minusbal", minus_bal))
-      app.add_handler(CommandHandler("table", create_table))
-      app.add_handler(CommandHandler("active", active_cmd))
-      app.add_handler(CommandHandler("win", win_cmd))
-      app.add_handler(CallbackQueryHandler(btn_click))
-      app.run_polling()
-    except Exception as e:
-      print("!!! ASLI ERROR YE HAI !!!", flush=True)
-      traceback.print_exc()
-      time.sleep(15)
-
-
-if __name__ == "__main__":
-  main()
+async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
+  q = update.callback_query
+  if q.data == "ref":
+    d = reg_user(q.from_user)
