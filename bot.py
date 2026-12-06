@@ -3,8 +3,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import os, sqlite3, threading, time, traceback
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
-
-TOKEN = "9041927688:AAHeMhTFfssbfuEOfTUVD-2Pm5_dAtk0ThE"
+9041927688:AAHeMhTFfssbfuEOfTUVD-2Pm5_dAtk0ThE"
+TOKEN = "
 ADMIN_IDS = [8783427206]
 
 class KeepAliveHandler(BaseHTTPRequestHandler):
