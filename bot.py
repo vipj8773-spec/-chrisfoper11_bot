@@ -4,7 +4,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
 ADMIN_IDS = [8783427206]
-COMM = 5  # कमीशन % (0 रखें अगर कमीशन नहीं काटना है)
+COMM = 5
 
 class Web(BaseHTTPRequestHandler):
     def do_GET(self):
