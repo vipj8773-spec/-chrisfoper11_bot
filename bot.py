@@ -175,3 +175,19 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await res_process(context, t[0], "2")
     except:
         await update.message.reply_text("❌ Error: सही कमांड लिखें")
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import os
+
+class HealthCheck(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+
+def run_server():
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), HealthCheck)
+    server.serve_forever()
+
+threading.Thread(target=run_server, daemon=True).start()
