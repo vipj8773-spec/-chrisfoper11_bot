@@ -181,7 +181,7 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if p1["bal"] < amt or p2["bal"] < amt:
         m = await context.bot.send_message(update.effective_chat.id, "⚠️ किसी खिलाड़ी का बैलेंस कम है!")
         return asyncio.create_task(del_later(m, 6))
-try:
+    try:
         t_no, td, cid = next_table_no(), today_str(), update.effective_chat.id
         c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
         c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
