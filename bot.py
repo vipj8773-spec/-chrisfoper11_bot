@@ -187,7 +187,7 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
         c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
         c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
         uid = c.lastrowid; conn.commit()
-        sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
+        sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["username"], p2["username"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
         c.execute("UPDATE tables SET msg_id=? WHERE uid=?", (sent.message_id, uid)); conn.commit()
         await update_pinned_list(context.bot, cid)
     except Exception as e:
@@ -199,7 +199,7 @@ async def process_win(bot, t, ch):
     c.execute("UPDATE users SET balance=balance+?, wins=wins+1 WHERE id=?", (prize, wid))
     c.execute("UPDATE users SET losses=losses+1 WHERE id=?", (lid,))
     c.execute("UPDATE tables SET status='DONE' WHERE uid=?", (t[0],)); conn.commit()
-    try: await bot.edit_message_text(chat_id=t[3], message_id=t[4], text=table_text(t[1], t[6], t[9], t[11], t[12], win_p=ch), parse_mode="HTML")
+    try: await bot.edit_message_text(chat_id=t[3], message_id=t[4], text=table_text(t[1], t[7], t[10], t[11], t[12], win_p=ch), parse_mode="HTML")
     except Exception: pass
     await update_pinned_list(bot, t[3])
 
