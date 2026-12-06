@@ -164,3 +164,24 @@ async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.answer("❌ केवल Admin ही यह बटन दबा सकता है!", show_alert=True)
         return
     await q.answer()
+parts = q.data.split("_")
+    if parts[0] == "w": await res_process(context, int(parts[1]), parts[2])
+    elif parts[0] == "c": await res_process(context, int(parts[1]), "cancel")
+
+def main():
+    threading.Thread(target=run_web_server, daemon=True).start()
+    while True:
+        try:
+            print("=== BOT STARTING NOW ===", flush=True)
+            app = Application.builder().token(TOKEN).build()
+            for cmd, fn in [("start", start_cmd), ("pin", set_pin), ("addbal", add_bal), ("minusbal", minus_bal), ("table", create_table), ("active", active_cmd), ("win", win_cmd)]:
+                app.add_handler(CommandHandler(cmd, fn))
+            app.add_handler(CallbackQueryHandler(btn_click))
+            app.run_polling()
+        except Exception:
+            print("!!! ASLI ERROR YE HAI !!!", flush=True)
+            traceback.print_exc()
+            time.sleep(15)
+
+if __name__ == "__main__":
+    main()
