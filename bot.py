@@ -181,14 +181,17 @@ async def new_t(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if p1["bal"] < amt or p2["bal"] < amt:
         m = await context.bot.send_message(update.effective_chat.id, "⚠️ किसी खिलाड़ी का बैलेंस कम है!")
         return asyncio.create_task(del_later(m, 6))
-    t_no, td, cid = next_table_no(), today_str(), update.effective_chat.id
-    c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
-    c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
-    c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
-    uid = c.lastrowid; conn.commit()
-    sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
-    c.execute("UPDATE tables SET msg_id=? WHERE uid=?", (sent.message_id, uid)); conn.commit()
-    await update_pinned_list(context.bot, cid)
+try:
+        t_no, td, cid = next_table_no(), today_str(), update.effective_chat.id
+        c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p1["id"]))
+        c.execute("UPDATE users SET balance=balance-?, matches=matches+1 WHERE id=?", (amt, p2["id"]))
+        c.execute("INSERT INTO tables (t_no,t_date,chat_id,msg_id,p1_id,p1_n,p1_u,p2_id,p2_n,p2_u,amt,gtype) VALUES (?,?,?,0,?,?,?,?,?,?,?,?)", (t_no, td, cid, p1["id"], p1["name"], args[0], p2["id"], p2["name"], args[1], amt, gt))
+        uid = c.lastrowid; conn.commit()
+        sent = await context.bot.send_message(chat_id=cid, text=table_text(t_no, p1["name"], p2["name"], amt, gt), parse_mode="HTML", reply_markup=table_kb(uid))
+        c.execute("UPDATE tables SET msg_id=? WHERE uid=?", (sent.message_id, uid)); conn.commit()
+        await update_pinned_list(context.bot, cid)
+    except Exception as e:
+        await context.bot.send_message(chat_id=update.effective_chat.id, text=f"❌ Error: {e}")
 
 async def process_win(bot, t, ch):
     prize = (t[11] * 2) - int((t[11] * 2 * COMM) / 100)
