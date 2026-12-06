@@ -21,8 +21,9 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
 
 
 def run_web_server():
-  port = int(os.environ.get("PORT", 8080))
-  HTTPServer(("0.0.0.0", port), KeepAliveHandler).serve_forever()
+  HTTPServer(
+      ("0.0.0.0", int(os.environ.get("PORT", 8080))), KeepAliveHandler
+  ).serve_forever()
 
 
 conn = sqlite3.connect("sk_club.db", check_same_thread=False)
@@ -85,9 +86,12 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return
   _, uname, fname, bal, m, w, l, pin = data
   txt = f"🧾 **{fname}'s INFO**\n\n💠 Balance: ₹{bal}\n📊 Stats: {m} matches | 🏆 {w} wins | ❌ {l} losses\n👤 Username: @{uname}\n🆔 User ID: `{update.effective_user.id}`\n🔐 PIN: `{pin}`"
-  kb = [[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]]
   await update.message.reply_text(
-      txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown"
+      txt,
+      reply_markup=InlineKeyboardMarkup(
+          [[InlineKeyboardButton("🔄 REFRESH", callback_data="ref")]]
+      ),
+      parse_mode="Markdown",
   )
 
 
@@ -197,12 +201,11 @@ async def res_process(context, db_id, act):
   if not t or t[9] != "ACTIVE":
     return
   _, t_no, _, p1_id, p1_n, p2_id, p2_n, amt, note, _, c_id, m_id = t
-  win_amt = amt * 2
   if act == "1":
     cursor.execute(
         "UPDATE users SET balance = balance + ?, matches = matches + 1, wins ="
         " wins + 1 WHERE user_id = ?",
-        (win_amt, p1_id),
+        (amt * 2, p1_id),
     )
     cursor.execute(
         "UPDATE users SET matches = matches + 1, losses = losses + 1 WHERE"
@@ -215,7 +218,7 @@ async def res_process(context, db_id, act):
     cursor.execute(
         "UPDATE users SET balance = balance + ?, matches = matches + 1, wins ="
         " wins + 1 WHERE user_id = ?",
-        (win_amt, p2_id),
+        (amt * 2, p2_id),
     )
     cursor.execute(
         "UPDATE users SET matches = matches + 1, losses = losses + 1 WHERE"
@@ -251,19 +254,24 @@ async def active_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
   if not rows:
     await update.message.reply_text("✅ कोई Active टेबल नहीं है।")
     return
-  msg = "📋 **ACTIVE TABLES:**\n" + "\n".join(
-      [f"🔹 Table {r[0]}: {r[1]} vs {r[2]} (₹{r[3]})" for r in rows]
+  await update.message.reply_text(
+      "📋 **ACTIVE TABLES:**\n"
+      + "\n".join(
+          [f"🔹 Table {r[0]}: {r[1]} vs {r[2]} (₹{r[3]})" for r in rows]
+      ),
+      parse_mode="Markdown",
   )
-  await update.message.reply_text(msg, parse_mode="Markdown")
 
 
 async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
   if update.effective_user.id not in ADMIN_IDS:
     return
   try:
-    t_no = int(context.args[0])
-    w_name = context.args[1].replace("@", "").upper()
-    today = datetime.now().strftime("%Y-%m-%d")
+    t_no, w_name, today = (
+        int(context.args[0]),
+        context.args[1].replace("@", "").upper(),
+        datetime.now().strftime("%Y-%m-%d"),
+    )
     cursor.execute(
         "SELECT id, p1_name, p2_name FROM tables WHERE table_no = ? AND"
         " date_str = ? AND status = 'ACTIVE'",
@@ -282,5 +290,3 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def btn_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
   q = update.callback_query
-  if q.data == "ref":
-    d = reg_user(q.from_user)
