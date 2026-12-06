@@ -173,5 +173,5 @@ async def win_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(f"✅ Table {t_no}: (1) {t[1]} को Winner घोषित किया गया!")
         elif winner == "2" or winner == t[2]:
             await res_process(context, t[0], "2")
-except:
+    except:
         await update.message.reply_text("❌ Error: सही कमांड लिखें")
