@@ -4,7 +4,7 @@ import os, sqlite3, threading, time, traceback
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-TOKEN = "YAHAN_APNA_NAYA_TOKEN_DALEN"
+TOKEN = "9041927688:AAHeMhTFfssbfuEOfTUVD-2Pm5_dAtk0ThE"
 ADMIN_IDS = [8783427206]
 
 class KeepAliveHandler(BaseHTTPRequestHandler):
