@@ -92,9 +92,14 @@ def table_text(t_no, p1_n, p2_n, amt, gtype, win_p=0, cancelled=False):
 
 def table_kb(uid):
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1"), InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2")],
-        [InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}")]
-    ])    
+        [
+            InlineKeyboardButton("🏆 P1 W", callback_data=f"tw_{uid}_1", style="success"),
+            InlineKeyboardButton("🏆 P2 W", callback_data=f"tw_{uid}_2", style="primary"),
+        ],
+        [
+            InlineKeyboardButton("❌ CANCEL", callback_data=f"tc_{uid}", style="danger"),
+        ],
+    ])
         
         
 
